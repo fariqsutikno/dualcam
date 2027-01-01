@@ -113,4 +113,13 @@
     <string name="file_unreadable">File tidak bisa dibuka</string>
     <string name="no_captures">Belum ada hasil</string>
     <string name="captures_unreadable">Galeri tidak bisa dibaca</string>
+
+    <!-- Penampil hasil -->
+    <string name="back">Kembali</string>
+    <string name="share_capture">Bagikan hasil ini</string>
+    <string name="pause_video">Jeda video</string>
+    <string name="video_position">Posisi video</string>
+    <string name="video_time">%1$s / %2$s</string>
+    <string name="photo_thumbnail">Foto %1$s, %2$s</string>
+    <string name="video_thumbnail">Video %1$s, %2$s</string>
 </resources>
