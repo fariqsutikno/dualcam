@@ -96,7 +96,6 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun stopRecording() {
         val active = recorder ?: return
         recorder = null
-        screen.recordButton.setText(R.string.saving)
         val saved = try { active.stop() } catch (e: Exception) { false }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         screen.recordButton.setText(R.string.record)
