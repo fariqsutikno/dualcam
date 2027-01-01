@@ -33,6 +33,8 @@ class CameraControls(
     private var isTorchOn = false
     private var zoomRatio = 1f
     private var isFocusLocked = false
+    // Mode Kereta di HP tanpa jarak fokus: yang menahan lensa hanya kunci fokus biasa
+    private var isTrainFocusByLock = false
     private var isPanelOpen = false
     private var dragStart = FramePosition()
     private var isHorizontalDrag = false
@@ -92,6 +94,8 @@ class CameraControls(
         manualControls.showFeatures(newFeatures)
         // Pilihan tersimpan bisa berasal dari sebelum kamera atau encoder berubah
         if (settings.fps !in newFeatures.frameRates) fallBackFps()
+        // Kunci fokus hilang saat kamera ditutup, sedangkan Mode Kereta bertahan
+        if (manualControls.isTrainMode && isTrainFocusByLock) lockFocus(CENTRE, CENTRE)
         render()
     }
 
@@ -177,6 +181,8 @@ class CameraControls(
     private fun tapFocus(x: Float, y: Float) {
         if (features?.canFocusOnPoint != true) return
         if (isFocusLocked) {
+            // Melepasnya akan membuat Mode Kereta menyala tanpa fokus terkunci
+            if (manualControls.isTrainMode && isTrainFocusByLock) return
             camera.releaseFocus()
             releaseLock()
             screen.guide.hideFocus()
@@ -207,7 +213,8 @@ class CameraControls(
         camera.holdFocusDistance(distance)
         camera.releaseFocus()
         // Tanpa jarak yang bisa ditahan, dipakai kunci fokus biasa di tengah
-        if (isOn && distance == null) lockFocus(CENTRE, CENTRE)
+        isTrainFocusByLock = isOn && distance == null
+        if (isTrainFocusByLock) lockFocus(CENTRE, CENTRE)
     }
 
     private fun releaseLock() {

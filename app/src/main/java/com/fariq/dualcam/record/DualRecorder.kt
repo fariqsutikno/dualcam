@@ -50,8 +50,13 @@ class DualRecorder(
             onSilenced = { if (!isRecordingToFiles) report(MicrophoneFailure("Mikrofon diambil aplikasi lain")) },
         )
         releaseSteps += audio::stop
-        landscape.start()
-        portrait.start()
+        // Sebagian HP baru menolak saat dinyalakan, misalnya kehabisan sumber daya di 60 fps
+        try {
+            landscape.start()
+            portrait.start()
+        } catch (e: Exception) {
+            throw EncoderRejected(e)
+        }
         audio.start()
         releaseSteps += pipeline::stopOutputs
         pipeline.startOutputs(
