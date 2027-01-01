@@ -27,6 +27,7 @@ Ikon di kanan atas menunjukkan memori dan baterai. Kalau sisa waktu rekam di baw
 
 - **Geser kotak:** geser satu jari untuk memindahkan area landscape atau portrait, juga saat merekam. Tombol Tengahkan ada di **Atur**.
 - **Jeda:** tombol di tempat gambar kecil selama merekam. Hasilnya tetap satu pasang video yang menyambung.
+- **Mikrofon** terbuka selama mode VIDEO tampil supaya awal rekaman tidak patah. Suaranya dibuang sampai REKAM ditekan.
 - **Rekam mundur** (Pengaturan): kalau dinyalakan, video dimulai sekitar 4-5 detik sebelum REKAM ditekan. Awalnya mati karena menambah pemakaian baterai.
 - **ISO, shutter, white balance, dan Mode Kereta** (shutter 1/500, turun sampai 1/250 kalau gelap, fokus ditahan): dari Atur, mengikuti kemampuan HP.
 - **FPS** (Pengaturan): Auto boleh turun sampai 15 fps di tempat gelap supaya gambar lebih terang. Pilih angka kalau ingin laju tetap.

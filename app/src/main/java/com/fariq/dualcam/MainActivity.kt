@@ -32,6 +32,7 @@ import com.fariq.dualcam.photo.PhotoReport
 import com.fariq.dualcam.photo.PhotoSaver
 import com.fariq.dualcam.record.DualRecorder
 import com.fariq.dualcam.record.EncoderRejected
+import com.fariq.dualcam.record.MicrophoneWarmup
 import com.fariq.dualcam.record.RecordingClock
 import com.fariq.dualcam.record.RecordingSession
 import com.fariq.dualcam.record.RecordingState
@@ -39,6 +40,7 @@ import com.fariq.dualcam.record.SaveReport
 import com.fariq.dualcam.record.Standby
 import com.fariq.dualcam.record.encodableFps
 import com.fariq.dualcam.settings.CameraSettings
+import com.fariq.dualcam.settings.ShootMode
 import com.fariq.dualcam.settings.TimerChoice
 import com.fariq.dualcam.storage.MIN_FREE_TO_CONTINUE_BYTES
 import com.fariq.dualcam.storage.MIN_FREE_TO_START_BYTES
@@ -81,6 +83,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var recordingStartedNs = 0L
     private var hasThumbnail = false
     private lateinit var standby: Standby<StandbyTarget, DualRecorder>
+    private val microphoneWarmup = MicrophoneWarmup(recordingWorker)
     private var isRecoveryDone = false
     private var isCameraReady = false
     private var isCapturingPhoto = false
@@ -274,6 +277,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun updateStandby() {
+        // Tetap terbuka selama merekam, supaya sistem juga tidak sibuk di akhir video
+        microphoneWarmup.update(isOnScreen && hasPermissions() && controls.shootMode == ShootMode.VIDEO)
         val isWanted = controls.isPreRollOn && isOnScreen && hasPermissions() && isCameraReady &&
             isRecoveryDone && session.state == RecordingState.IDLE
         val target = pipeline?.takeIf { isWanted }

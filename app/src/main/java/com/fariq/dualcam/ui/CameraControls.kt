@@ -55,6 +55,7 @@ class CameraControls(
         private set
 
     val timer: TimerChoice get() = settings.timer
+    val shootMode: ShootMode get() = settings.shootMode
     val isPreRollOn: Boolean get() = settings.isPreRollOn
     /** Yang dicetak ke foto dan video. */
     val stamp: Stamp get() = Stamp(settings.isTimestampOn, settings.watermarkText, settings.watermarkCorner)
@@ -74,6 +75,7 @@ class CameraControls(
         screen.modes.onPicked = {
             settings.shootMode = it
             render()
+            onStandbyTargetChanged()
         }
         watchSettings()
         screen.zoomPill.onZoomPicked = ::setZoom

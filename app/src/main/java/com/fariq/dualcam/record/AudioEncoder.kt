@@ -1,19 +1,15 @@
 package com.fariq.dualcam.record
 
-import android.annotation.SuppressLint
-import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
-import android.media.MediaRecorder
 import com.fariq.dualcam.Config
 import kotlin.concurrent.thread
 
 /** Satu mikrofon, hasil AAC-nya ditulis ke semua file. */
-@SuppressLint("MissingPermission") // izin sudah dicek di MainActivity
 class AudioEncoder(
     private val sinks: List<SampleSink<MediaFormat>>,
     clock: RecordingClock,
@@ -21,16 +17,8 @@ class AudioEncoder(
     /** Sistem membisukan mikrofon untuk aplikasi lain, misalnya telepon. */
     private val onSilenced: () -> Unit,
 ) {
-    private val bufferSize = maxOf(
-        AudioRecord.getMinBufferSize(
-            Config.AUDIO_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
-        ),
-        MIN_BUFFER_BYTES,
-    )
-    private val record = AudioRecord(
-        MediaRecorder.AudioSource.CAMCORDER, Config.AUDIO_SAMPLE_RATE,
-        AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufferSize * 2,
-    )
+    private val bufferSize = microphoneBufferBytes()
+    private val record = openMicrophone()
     private val codec: MediaCodec
     private var drainThread: Thread? = null
     @Volatile private var isRunning = false
@@ -45,7 +33,6 @@ class AudioEncoder(
 
     init {
         try {
-            if (record.state != AudioRecord.STATE_INITIALIZED) throw MicrophoneFailure("AudioRecord tidak siap")
             codec = createCodec()
         } catch (e: Exception) {
             record.release()
@@ -72,10 +59,7 @@ class AudioEncoder(
         codec.start()
         // Dipanggil langsung di thread pemberi kabar; onSilenced hanya meneruskan
         record.registerAudioRecordingCallback(Runnable::run, silenceWatcher)
-        record.startRecording()
-        if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
-            throw MicrophoneFailure("AudioRecord tidak mulai merekam")
-        }
+        record.startOrThrow()
         isRunning = true
         drainThread = thread(name = "audio") {
             try {
@@ -138,7 +122,6 @@ class AudioEncoder(
     }
 
     private companion object {
-        const val MIN_BUFFER_BYTES = 8192
         const val PCM_CHUNK_BYTES = 4096
         const val CODEC_TIMEOUT_US = 10_000L
         const val MAX_DRAINS_AFTER_STOP = 100
