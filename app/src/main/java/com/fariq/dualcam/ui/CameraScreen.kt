@@ -9,10 +9,11 @@ import android.widget.Button
 import android.widget.FrameLayout
 import com.fariq.dualcam.R
 
-/** Tampilan: preview 16:9, garis bantu, tombol rekam. */
+/** Tampilan: preview 16:9, garis bantu, tombol rekam dan cek HP. */
 class CameraScreen(context: Context) : FrameLayout(context) {
     val preview = SurfaceView(context)
     val recordButton = Button(context).apply { setText(R.string.record) }
+    val reportButton = Button(context).apply { setText(R.string.check_device) }
     private val guide = GuideView(context)
 
     init {
@@ -22,6 +23,12 @@ class CameraScreen(context: Context) : FrameLayout(context) {
         addView(recordButton, LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL,
         ).apply { marginEnd = 48 })
+        addView(reportButton, LayoutParams(
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.TOP,
+        ).apply {
+            marginEnd = 48
+            topMargin = 48
+        })
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {

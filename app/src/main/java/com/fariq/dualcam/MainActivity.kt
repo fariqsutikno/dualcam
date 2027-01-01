@@ -2,18 +2,23 @@ package com.fariq.dualcam
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.view.Surface
 import android.view.SurfaceHolder
+import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import com.fariq.dualcam.camera.CameraController
+import com.fariq.dualcam.camera.buildDeviceReport
 import com.fariq.dualcam.gl.RenderPipeline
 import com.fariq.dualcam.record.DualRecorder
 import com.fariq.dualcam.ui.CameraScreen
+import kotlin.concurrent.thread
 
 /** Menyambungkan tampilan, kamera, dan perekam. */
 class MainActivity : Activity(), SurfaceHolder.Callback {
@@ -42,6 +47,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         screen.preview.holder.setFixedSize(1280, 720)
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { toggleRecording() }
+        screen.reportButton.setOnClickListener { showDeviceReport() }
         if (!hasPermissions()) requestPermissions(PERMISSIONS, 1)
     }
 
@@ -87,6 +93,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             recorder = DualRecorder(this, currentPipeline).also { it.start() }
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
             screen.recordButton.setText(R.string.stop)
+            screen.reportButton.visibility = View.GONE
         } catch (e: Exception) {
             stopRecording()
             toast("Gagal merekam: ${e.message}")
@@ -99,7 +106,32 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         val saved = try { active.stop() } catch (e: Exception) { false }
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         screen.recordButton.setText(R.string.record)
+        screen.reportButton.visibility = View.VISIBLE
         toast(if (saved) "Tersimpan di Movies/DualCam" else "Rekaman gagal disimpan")
+    }
+
+    private fun showDeviceReport() {
+        // Cegah ketukan ganda selagi kemampuan HP dibaca
+        screen.reportButton.isEnabled = false
+        thread(name = "device-report") {
+            val report = buildDeviceReport(this)
+            runOnUiThread {
+                screen.reportButton.isEnabled = true
+                // Dialog tidak boleh menutupi tombol STOP kalau rekaman sudah dimulai
+                if (isFinishing || isDestroyed || recorder != null) return@runOnUiThread
+                AlertDialog.Builder(this)
+                    .setTitle(R.string.device_report_title)
+                    .setMessage(report)
+                    .setPositiveButton(R.string.share) { _, _ -> shareText(report) }
+                    .setNegativeButton(R.string.close, null)
+                    .show()
+            }
+        }
+    }
+
+    private fun shareText(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+        startActivity(Intent.createChooser(send, null))
     }
 
     override fun onResume() {
