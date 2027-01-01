@@ -86,9 +86,16 @@ class ShutterButton(context: Context, private val isRecord: Boolean) : View(cont
             field = value
             invalidate()
         }
+    var onReleased: () -> Unit = {}
 
     init {
         makeButton()
+    }
+
+    // Satu tempat untuk jari diangkat, digeser keluar, sentuhan dibatalkan, dan tombol dimatikan
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        if (!pressed) onReleased()
     }
 
     override fun setEnabled(enabled: Boolean) {

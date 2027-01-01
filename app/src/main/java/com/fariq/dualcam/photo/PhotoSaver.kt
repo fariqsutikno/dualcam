@@ -17,13 +17,15 @@ import com.fariq.dualcam.drawStamp
 import com.fariq.dualcam.fittedLayout
 import com.fariq.dualcam.gl.FramePixels
 import com.fariq.dualcam.storage.savePhoto
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 private const val LOG_TAG = "PhotoSaver"
+private const val IDLE_SAVE_THREADS = 2
 
 data class PhotoReport(val isLandscapeSaved: Boolean, val isPortraitSaved: Boolean)
 
-/** Memotong, memutar, dan menyimpan pasangan foto di workernya sendiri; hasilnya di thread utama. */
+/** Memotong, memutar, dan menyimpan pasangan foto di thread sendiri; hasilnya di thread utama. */
 class PhotoSaver(private val context: Context) {
     fun saveJpeg(
         jpeg: ByteArray,
@@ -33,7 +35,7 @@ class PhotoSaver(private val context: Context) {
         takenAtMs: Long,
         stamp: Stamp,
         onSaved: (PhotoReport) -> Unit,
-    ) = savePair(takenAtMs, stamp, Process.THREAD_PRIORITY_DEFAULT, onSaved) { isPortrait ->
+    ) = savePair(takenAtMs, stamp, worker, Process.THREAD_PRIORITY_DEFAULT, onSaved) { isPortrait ->
         val decoder = openDecoder(jpeg)
         try {
             val stored = PixelSize(decoder.width, decoder.height)
@@ -44,30 +46,38 @@ class PhotoSaver(private val context: Context) {
         }
     }
 
-    /** Dipakai selama merekam, jadi berjalan di prioritas latar. Area yang null sudah gagal diambil. */
+    /**
+     * Selama merekam satu thread latar supaya video tidak tersendat; selain itu dua, supaya foto
+     * beruntun cepat tersimpan. Area yang null sudah gagal diambil.
+     */
     fun saveFrames(
         landscape: FramePixels?,
         portrait: FramePixels?,
         takenAtMs: Long,
         stamp: Stamp,
+        isRecording: Boolean,
         onSaved: (PhotoReport) -> Unit,
-    ) =
-        savePair(takenAtMs, stamp, Process.THREAD_PRIORITY_BACKGROUND, onSaved) { isPortrait ->
+    ) {
+        val executor = if (isRecording) worker else idleWorkers
+        val priority = if (isRecording) Process.THREAD_PRIORITY_BACKGROUND else Process.THREAD_PRIORITY_DEFAULT
+        savePair(takenAtMs, stamp, executor, priority, onSaved) { isPortrait ->
             val frame = checkNotNull(if (isPortrait) portrait else landscape) { "Area tidak terambil" }
             Bitmap.createBitmap(frame.size.width, frame.size.height, Bitmap.Config.ARGB_8888).apply {
                 copyPixelsFromBuffer(frame.rgba.apply { rewind() })
             }
         }
+    }
 
-    // Satu per satu supaya hanya satu Bitmap hasil yang hidup; satu gagal, yang lain tetap disimpan
+    // Satu per satu supaya tiap thread hanya punya satu Bitmap hasil; satu gagal, yang lain tetap disimpan
     private fun savePair(
         takenAtMs: Long,
         stamp: Stamp,
+        executor: Executor,
         threadPriority: Int,
         onSaved: (PhotoReport) -> Unit,
         createBitmap: (isPortrait: Boolean) -> Bitmap,
     ) {
-        worker.execute {
+        executor.execute {
             Process.setThreadPriority(threadPriority)
             fun save(isPortrait: Boolean) = try {
                 var bitmap = createBitmap(isPortrait)
@@ -131,5 +141,6 @@ class PhotoSaver(private val context: Context) {
     private companion object {
         // Seumur aplikasi: foto milik activity lama tetap selesai disimpan
         val worker = Executors.newSingleThreadExecutor()
+        val idleWorkers = Executors.newFixedThreadPool(IDLE_SAVE_THREADS)
     }
 }

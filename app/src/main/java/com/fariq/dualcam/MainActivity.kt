@@ -27,6 +27,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.buildDeviceReport
 import com.fariq.dualcam.gl.RenderPipeline
+import com.fariq.dualcam.photo.PhotoBurst
 import com.fariq.dualcam.photo.PhotoReport
 import com.fariq.dualcam.photo.PhotoSaver
 import com.fariq.dualcam.record.DualRecorder
@@ -38,6 +39,7 @@ import com.fariq.dualcam.record.SaveReport
 import com.fariq.dualcam.record.Standby
 import com.fariq.dualcam.record.encodableFps
 import com.fariq.dualcam.settings.CameraSettings
+import com.fariq.dualcam.settings.TimerChoice
 import com.fariq.dualcam.storage.MIN_FREE_TO_CONTINUE_BYTES
 import com.fariq.dualcam.storage.MIN_FREE_TO_START_BYTES
 import com.fariq.dualcam.storage.findLastCapture
@@ -85,6 +87,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     /** Sudah ditekan tetapi kedua filenya belum selesai disimpan. */
     private var unsavedPhotos = 0
     private lateinit var photoSaver: PhotoSaver
+    private val burst = PhotoBurst()
     private val statusUpdates = Handler(Looper.getMainLooper())
     // Bitrate rekaman yang sedang berjalan
     private var totalBitrate = 0
@@ -149,6 +152,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     pipeline?.let { screen.showSource(it.sourceSize) }
                 } else {
                     countdown.cancel()
+                    stopBurst()
                     controls.forgetCameraState()
                 }
                 showRecordingState()
@@ -170,6 +174,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { pressShutter(Shutter.RECORD) }
         screen.photoButton.setOnClickListener { pressShutter(Shutter.PHOTO) }
+        screen.photoButton.setOnLongClickListener { startBurst() }
+        screen.photoButton.onReleased = ::stopBurst
         screen.thumbnail.setOnClickListener { openLastCapture() }
         screen.pauseButton.setOnClickListener { togglePause() }
         screen.sheet.settingsPanel.reportRow.setOnClickListener { showDeviceReport() }
@@ -309,10 +315,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.photoButton.contentDescription = getString(
             if (counting == Shutter.PHOTO) R.string.cancel_countdown else R.string.take_photo
         )
-        screen.photoButton.isEnabled = counting != Shutter.RECORD && isCameraReady && canQueuePhoto() &&
-            (state == RecordingState.IDLE || isRecording)
+        // Selama beruntun tombolnya sedang ditahan dan tidak boleh mati sendiri
+        screen.photoButton.isEnabled = burst.isRunning || (counting != Shutter.RECORD && isCameraReady &&
+            canQueuePhoto() && (state == RecordingState.IDLE || isRecording))
         // Membuka ulang kamera akan menggagalkan foto yang sedang diambil
-        screen.sheet.settingsPanel.quality.isEnabled = !isCapturingPhoto
+        screen.sheet.settingsPanel.quality.isEnabled = !isCapturingPhoto && !burst.isRunning
         screen.thumbnail.isEnabled = state == RecordingState.IDLE
         screen.thumbnail.alpha = if (screen.thumbnail.isEnabled) 1f else DISABLED_ALPHA
         // Selama merekam tempat gambar kecil dipakai tombol jeda
@@ -329,12 +336,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun createCountdown() = Countdown(
         schedule = { task, delayMs -> statusUpdates.postDelayed(task, delayMs) },
         unschedule = statusUpdates::removeCallbacks,
-        onSecondsLeft = { seconds ->
-            screen.countdownText.text = seconds?.toString()
-            screen.countdownText.visibility = if (seconds == null) View.GONE else View.VISIBLE
-            showRecordingState()
-        },
+        onSecondsLeft = ::showBigNumber,
     )
+
+    /** Hitung mundur atau hitungan foto beruntun; null menyembunyikannya. */
+    private fun showBigNumber(number: Int?) {
+        screen.countdownText.text = number?.toString()
+        screen.countdownText.visibility = if (number == null) View.GONE else View.VISIBLE
+        showRecordingState()
+    }
 
     private fun pressShutter(shutter: Shutter) {
         if (shutter == Shutter.RECORD && session.state != RecordingState.IDLE) return session.stop()
@@ -509,41 +519,86 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun takePhoto() {
         val currentPipeline = pipeline ?: return
-        if (!canQueuePhoto() || !isCameraReady) return
-        if (freeVideoBytes() < MIN_FREE_TO_CONTINUE_BYTES) {
-            return tell(getString(R.string.storage_too_low_for_photo, MIN_FREE_TO_CONTINUE_BYTES / BYTES_PER_MB))
+        if (burst.isRunning || !canQueuePhoto() || !isCameraReady || !checkPhotoSpace()) return
+        screen.blink()
+        // Foto besar menghentikan aliran sebentar, jadi selama merekam diambil dari frame
+        if (session.state != RecordingState.IDLE || !camera.canTakeFullPhoto) return takeFramePhoto(currentPipeline)
+        val shot = beginPhoto(currentPipeline)
+        val sensorOrientation = camera.sensorOrientation
+        camera.takePhoto(
+            onJpeg = {
+                photoSaver.saveJpeg(
+                    it, sensorOrientation, shot.hold, shot.position, shot.takenAtMs, shot.stamp, ::showPhotoResult,
+                )
+                finishPhotoCapture()
+            },
+            onFailure = {
+                Log.e(LOG_TAG, "Foto gagal", it)
+                finishPhotoCapture()
+                showPhotoResult(PhotoReport(isLandscapeSaved = false, isPortraitSaved = false))
+            },
+        )
+    }
+
+    private fun takeFramePhoto(source: RenderPipeline) {
+        val shot = beginPhoto(source)
+        val isRecording = session.state != RecordingState.IDLE
+        source.captureFrame(shot.hold, shot.position) { landscape, portrait ->
+            photoSaver.saveFrames(landscape, portrait, shot.takenAtMs, shot.stamp, isRecording, ::showPhotoResult)
+            runOnUiThread(::finishPhotoCapture)
         }
-        // Arah yang sama dengan kotak di layar; selama merekam ikut dibekukan
-        val hold = currentPipeline.hold
-        val position = currentPipeline.framePosition
-        val takenAtMs = System.currentTimeMillis()
-        val stamp = controls.stamp
+    }
+
+    /** Keadaan saat tombol ditekan, dipakai juga kalau fotonya baru jadi belakangan. */
+    private class PhotoShot(
+        val hold: HoldOrientation,
+        val position: FramePosition,
+        val takenAtMs: Long,
+        val stamp: Stamp,
+    )
+
+    private fun beginPhoto(source: RenderPipeline): PhotoShot {
         isCapturingPhoto = true
         unsavedPhotos++
         showRecordingState()
-        screen.blink()
-        // Foto besar menghentikan aliran sebentar, jadi selama merekam diambil dari frame
-        if (session.state == RecordingState.IDLE && camera.canTakeFullPhoto) {
-            val sensorOrientation = camera.sensorOrientation
-            camera.takePhoto(
-                onJpeg = {
-                    photoSaver.saveJpeg(
-                        it, sensorOrientation, hold, position, takenAtMs, stamp, ::showPhotoResult,
-                    )
-                    finishPhotoCapture()
-                },
-                onFailure = {
-                    Log.e(LOG_TAG, "Foto gagal", it)
-                    finishPhotoCapture()
-                    showPhotoResult(PhotoReport(isLandscapeSaved = false, isPortraitSaved = false))
-                },
-            )
-        } else {
-            currentPipeline.captureFrame(hold, position) { landscape, portrait ->
-                photoSaver.saveFrames(landscape, portrait, takenAtMs, stamp, ::showPhotoResult)
-                runOnUiThread(::finishPhotoCapture)
-            }
+        // Arah yang sama dengan kotak di layar; selama merekam ikut dibekukan
+        return PhotoShot(source.hold, source.framePosition, System.currentTimeMillis(), controls.stamp)
+    }
+
+    private fun checkPhotoSpace(): Boolean {
+        val hasSpace = freeVideoBytes() >= MIN_FREE_TO_CONTINUE_BYTES
+        if (!hasSpace) tell(getString(R.string.storage_too_low_for_photo, MIN_FREE_TO_CONTINUE_BYTES / BYTES_PER_MB))
+        return hasSpace
+    }
+
+    /** @return false supaya tahanan diperlakukan sebagai ketukan biasa. */
+    private fun startBurst(): Boolean {
+        // TalkBack menahan tanpa menekan tombolnya, jadi lepasnya tidak akan pernah datang
+        val isHeld = screen.photoButton.isPressed
+        if (!isHeld || controls.timer != TimerChoice.OFF || countdown.pending != null) return false
+        burst.start()
+        continueBurst()
+        return true
+    }
+
+    // Dipanggil lagi tiap ada tempat di antrean, jadi secepat penyimpanan sanggup
+    private fun continueBurst() {
+        val currentPipeline = pipeline ?: return
+        if (!burst.isRunning) return
+        if (!burst.claimNext(canQueuePhoto() && isCameraReady)) {
+            // Jatahnya bisa baru saja habis
+            if (!burst.isRunning) showBigNumber(null)
+            return
         }
+        if (!checkPhotoSpace()) return stopBurst()
+        showBigNumber(burst.takenCount)
+        takeFramePhoto(currentPipeline)
+    }
+
+    private fun stopBurst() {
+        if (!burst.isRunning) return
+        burst.stop()
+        showBigNumber(null)
     }
 
     private fun canQueuePhoto() = !isCapturingPhoto && unsavedPhotos < MAX_UNSAVED_PHOTOS
@@ -552,14 +607,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun finishPhotoCapture() {
         isCapturingPhoto = false
         showRecordingState()
+        continueBurst()
     }
 
     private fun showPhotoResult(report: PhotoReport) {
         unsavedPhotos--
+        // Yang berhasil cukup ditandai kedipan atau hitungan, dan gambar kecil
+        if (!report.isLandscapeSaved || !report.isPortraitSaved) {
+            stopBurst()
+            tell(getString(choosePhotoMessage(report)))
+        }
         showRecordingState()
-        // Yang berhasil cukup ditandai kedipan dan gambar kecil
-        if (!report.isLandscapeSaved || !report.isPortraitSaved) tell(getString(choosePhotoMessage(report)))
-        refreshThumbnail()
+        continueBurst()
+        // Sekali saja setelah antrean habis, bukan di tiap pasang foto beruntun
+        if (unsavedPhotos == 0) refreshThumbnail()
     }
 
     private fun showDeviceReport() {
@@ -618,6 +679,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onPause() {
         isOnScreen = false
         countdown.cancel()
+        // Yang sudah diambil tetap disimpan
+        stopBurst()
         screen.notices.takePending().forEach(::toast)
         session.stop()
         updateStandby()
