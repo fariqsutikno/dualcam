@@ -32,9 +32,6 @@ data class CameraCapability(
     val supportsPixelMode: Boolean,
 )
 
-fun readBackCameras(context: Context): List<CameraCapability> =
-    readEachBackCamera(context).mapNotNull { (_, camera) -> camera.getOrNull() }
-
 fun formatSize(size: SizeCapability): String {
     val megapixels = size.width.toLong() * size.height / PIXELS_PER_MEGAPIXEL
     val frameRate = if (size.minFrameDurationNs > 0) {
