@@ -49,10 +49,16 @@ class Notices(context: Context) : LinearLayout(context) {
 
     fun showRecording(elapsedText: String, remainingText: String, isPaused: Boolean) {
         (elapsed.background as GradientDrawable).setColor(if (isPaused) PAUSED_COLOR else RECORD_COLOR)
-        elapsed.text = elapsedText
-        remaining.text = remainingText
+        elapsed.showText(elapsedText)
+        remaining.showText(remainingText)
         elapsed.visibility = VISIBLE
         remaining.visibility = VISIBLE
+    }
+
+    // Dipanggil beberapa kali per detik, sedangkan setText selalu menyusun ulang layar walau isinya sama.
+    // setColor dan visibility sudah mengabaikan nilai yang tidak berubah
+    private fun TextView.showText(newText: String) {
+        if (text.toString() != newText) text = newText
     }
 
     fun hideRecording() {
