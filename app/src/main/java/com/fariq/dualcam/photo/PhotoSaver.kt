@@ -26,7 +26,7 @@ class PhotoSaver(private val context: Context) {
         hold: HoldOrientation,
         takenAtMs: Long,
         onSaved: (PhotoReport) -> Unit,
-    ) = savePair(takenAtMs, onSaved) { isPortrait ->
+    ) = savePair(takenAtMs, Process.THREAD_PRIORITY_DEFAULT, onSaved) { isPortrait ->
         val decoder = openDecoder(jpeg)
         try {
             val stored = PixelSize(decoder.width, decoder.height)
@@ -37,9 +37,9 @@ class PhotoSaver(private val context: Context) {
         }
     }
 
-    /** Area yang null sudah gagal diambil. */
+    /** Dipakai selama merekam, jadi berjalan di prioritas latar. Area yang null sudah gagal diambil. */
     fun saveFrames(landscape: FramePixels?, portrait: FramePixels?, takenAtMs: Long, onSaved: (PhotoReport) -> Unit) =
-        savePair(takenAtMs, onSaved) { isPortrait ->
+        savePair(takenAtMs, Process.THREAD_PRIORITY_BACKGROUND, onSaved) { isPortrait ->
             val frame = checkNotNull(if (isPortrait) portrait else landscape) { "Area tidak terambil" }
             Bitmap.createBitmap(frame.size.width, frame.size.height, Bitmap.Config.ARGB_8888).apply {
                 copyPixelsFromBuffer(frame.rgba.apply { rewind() })
@@ -47,8 +47,14 @@ class PhotoSaver(private val context: Context) {
         }
 
     // Satu per satu supaya hanya satu Bitmap hasil yang hidup; satu gagal, yang lain tetap disimpan
-    private fun savePair(takenAtMs: Long, onSaved: (PhotoReport) -> Unit, createBitmap: (isPortrait: Boolean) -> Bitmap) {
+    private fun savePair(
+        takenAtMs: Long,
+        threadPriority: Int,
+        onSaved: (PhotoReport) -> Unit,
+        createBitmap: (isPortrait: Boolean) -> Bitmap,
+    ) {
         worker.execute {
+            Process.setThreadPriority(threadPriority)
             fun save(isPortrait: Boolean) = try {
                 val bitmap = createBitmap(isPortrait)
                 try {
@@ -95,12 +101,6 @@ class PhotoSaver(private val context: Context) {
 
     private companion object {
         // Seumur aplikasi: foto milik activity lama tetap selesai disimpan
-        // Prioritas latar supaya encode foto tidak merebut CPU dari rekaman
-        val worker = Executors.newSingleThreadExecutor { task ->
-            Thread {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                task.run()
-            }
-        }
+        val worker = Executors.newSingleThreadExecutor()
     }
 }

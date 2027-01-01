@@ -65,7 +65,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var recordingPipeline: RenderPipeline? = null
     private var isRecoveryDone = false
     private var isCameraReady = false
-    private var isTakingPhoto = false
+    private var isCapturingPhoto = false
+    /** Sudah ditekan tetapi kedua filenya belum selesai disimpan. */
+    private var unsavedPhotos = 0
     private lateinit var photoSaver: PhotoSaver
     private val statusUpdates = Handler(Looper.getMainLooper())
     private var lastFreeBytes = 0L
@@ -194,7 +196,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.photoButton.contentDescription = getString(
             if (counting == Shutter.PHOTO) R.string.cancel_countdown else R.string.take_photo
         )
-        screen.photoButton.isEnabled = counting != Shutter.RECORD && isCameraReady && !isTakingPhoto &&
+        screen.photoButton.isEnabled = counting != Shutter.RECORD && isCameraReady && canQueuePhoto() &&
             (state == RecordingState.IDLE || isRecording)
         screen.thumbnail.isEnabled = state == RecordingState.IDLE
         screen.thumbnail.alpha = if (screen.thumbnail.isEnabled) 1f else DISABLED_ALPHA
@@ -352,35 +354,49 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun takePhoto() {
         val currentPipeline = pipeline ?: return
-        if (isTakingPhoto || !isCameraReady) return
+        if (!canQueuePhoto() || !isCameraReady) return
         if (freeVideoBytes() < MIN_FREE_TO_CONTINUE_BYTES) {
             return tell(getString(R.string.storage_too_low_for_photo, MIN_FREE_TO_CONTINUE_BYTES / BYTES_PER_MB))
         }
         // Arah yang sama dengan kotak di layar; selama merekam ikut dibekukan
         val hold = currentPipeline.hold
         val takenAtMs = System.currentTimeMillis()
-        isTakingPhoto = true
+        isCapturingPhoto = true
+        unsavedPhotos++
         showRecordingState()
         screen.blink()
         // Foto besar menghentikan aliran sebentar, jadi selama merekam diambil dari frame
         if (session.state == RecordingState.IDLE && camera.canTakeFullPhoto) {
             val sensorOrientation = camera.sensorOrientation
             camera.takePhoto(
-                onJpeg = { photoSaver.saveJpeg(it, sensorOrientation, hold, takenAtMs, ::showPhotoResult) },
+                onJpeg = {
+                    photoSaver.saveJpeg(it, sensorOrientation, hold, takenAtMs, ::showPhotoResult)
+                    finishPhotoCapture()
+                },
                 onFailure = {
                     Log.e(LOG_TAG, "Foto gagal", it)
+                    finishPhotoCapture()
                     showPhotoResult(PhotoReport(isLandscapeSaved = false, isPortraitSaved = false))
                 },
             )
         } else {
             currentPipeline.captureFrame(hold) { landscape, portrait ->
                 photoSaver.saveFrames(landscape, portrait, takenAtMs, ::showPhotoResult)
+                runOnUiThread(::finishPhotoCapture)
             }
         }
     }
 
+    private fun canQueuePhoto() = !isCapturingPhoto && unsavedPhotos < MAX_UNSAVED_PHOTOS
+
+    // Tombol siap lagi begitu gambarnya di memori; menyimpan file bisa makan beberapa detik
+    private fun finishPhotoCapture() {
+        isCapturingPhoto = false
+        showRecordingState()
+    }
+
     private fun showPhotoResult(report: PhotoReport) {
-        isTakingPhoto = false
+        unsavedPhotos--
         showRecordingState()
         // Yang berhasil cukup ditandai kedipan dan gambar kecil
         if (!report.isLandscapeSaved || !report.isPortraitSaved) tell(getString(choosePhotoMessage(report)))
@@ -457,6 +473,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private companion object {
         const val LOG_TAG = "MainActivity"
+        // Satu pasang foto dari frame memakai sekitar 23 MB sampai tersimpan
+        const val MAX_UNSAVED_PHOTOS = 4
         const val DURATION_UPDATE_INTERVAL_MS = 1_000L
         const val STORAGE_CHECK_INTERVAL_MS = 2_000L
         const val MS_PER_SECOND = 1_000L
