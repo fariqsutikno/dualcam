@@ -6,6 +6,11 @@ import com.fariq.dualcam.camera.FpsChoice
 
 enum class TimerChoice(val seconds: Int) { OFF(0), THREE(3), TEN(10) }
 
+/** Yang dilakukan tombol besar di tengah. */
+enum class ShootMode { PHOTO, VIDEO }
+
+fun parseShootMode(stored: Any?): ShootMode = ShootMode.entries.firstOrNull { it.name == stored } ?: ShootMode.VIDEO
+
 fun parseTimerChoice(stored: Any?): TimerChoice =
     TimerChoice.entries.firstOrNull { it.seconds == stored } ?: TimerChoice.OFF
 
@@ -20,7 +25,7 @@ fun parseEconomyOn(stored: Any?): Boolean = stored as? Boolean ?: false
 // Versi lama selalu menyimpan angka, jadi kunci yang kosong berarti belum pernah disetel
 fun parseFps(stored: Any?) = FpsChoice(Config.FPS_CHOICES.firstOrNull { it == stored })
 
-/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, rekam mundur, fps, tanggal, dan hemat yang disimpan. */
+/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, mode, rekam mundur, fps, tanggal, dan hemat yang disimpan. */
 class CameraSettings(context: Context) {
     private val preferences = context.getSharedPreferences("camera", Context.MODE_PRIVATE)
 
@@ -32,6 +37,10 @@ class CameraSettings(context: Context) {
     var timer: TimerChoice
         get() = parseTimerChoice(preferences.all[KEY_TIMER])
         set(value) = preferences.edit().putInt(KEY_TIMER, value.seconds).apply()
+
+    var shootMode: ShootMode
+        get() = parseShootMode(preferences.all[KEY_SHOOT_MODE])
+        set(value) = preferences.edit().putString(KEY_SHOOT_MODE, value.name).apply()
 
     var isPreRollOn: Boolean
         get() = parsePreRollOn(preferences.all[KEY_PRE_ROLL])
@@ -54,6 +63,7 @@ class CameraSettings(context: Context) {
 
     private companion object {
         const val KEY_FPS = "fps"
+        const val KEY_SHOOT_MODE = "shoot_mode"
         const val KEY_ECONOMY = "economy"
         const val KEY_TIMESTAMP = "timestamp"
         const val KEY_PRE_ROLL = "pre_roll"

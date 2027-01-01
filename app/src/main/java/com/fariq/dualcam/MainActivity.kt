@@ -2,9 +2,13 @@ package com.fariq.dualcam
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -18,6 +22,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.buildDeviceReport
@@ -48,6 +53,8 @@ import com.fariq.dualcam.ui.chooseCauseMessage
 import com.fariq.dualcam.ui.choosePhotoMessage
 import com.fariq.dualcam.ui.chooseSaveMessage
 import com.fariq.dualcam.ui.formatDuration
+import com.fariq.dualcam.ui.isBatteryLow
+import com.fariq.dualcam.ui.lowStorageMinutes
 import com.fariq.dualcam.viewer.ViewerActivity
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
@@ -79,12 +86,30 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var unsavedPhotos = 0
     private lateinit var photoSaver: PhotoSaver
     private val statusUpdates = Handler(Looper.getMainLooper())
-    private var lastFreeBytes = 0L
+    // Bitrate rekaman yang sedang berjalan
     private var totalBitrate = 0
-    private val statusTasks = mutableListOf<Runnable>()
     private lateinit var orientationListener: OrientationEventListener
     // Arah menurut sensor; baru diterapkan saat tidak merekam
     private var sensedHold = HoldOrientation.UPRIGHT
+
+    private val durationUpdate = object : Runnable {
+        override fun run() {
+            showRecordingStatus()
+            statusUpdates.postDelayed(this, DURATION_UPDATE_INTERVAL_MS)
+        }
+    }
+    private val storageWatch = object : Runnable {
+        override fun run() {
+            checkStorage()
+            statusUpdates.postDelayed(this, STORAGE_CHECK_INTERVAL_MS)
+        }
+    }
+    private val sheetBack = object : OnBackPressedCallback(false) {
+        override fun handleOnBackPressed() = controls.closeSheet()
+    }
+    private val batteryListener = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = showBattery(intent)
+    }
 
     // Rekaman sengaja tidak dihentikan; pengguna yang memutuskan
     private val thermalListener = PowerManager.OnThermalStatusChangedListener { status ->
@@ -138,14 +163,16 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         controls = CameraControls(
             screen, camera, CameraSettings(this), ::tell, onStandbyTargetChanged = ::updateStandby,
             onTimestampToggled = { pipeline?.isTimestampOn = it },
+            onSheetChanged = { sheetBack.isEnabled = it },
         ) { pipeline?.framePosition = it }
+        onBackPressedDispatcher.addCallback(this, sheetBack)
         showRecordingState()
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { pressShutter(Shutter.RECORD) }
         screen.photoButton.setOnClickListener { pressShutter(Shutter.PHOTO) }
         screen.thumbnail.setOnClickListener { openLastCapture() }
         screen.pauseButton.setOnClickListener { togglePause() }
-        screen.exposurePanel.reportButton.setOnClickListener { showDeviceReport() }
+        screen.sheet.settingsPanel.reportRow.setOnClickListener { showDeviceReport() }
         if (!hasPermissions()) permissionRequest.launch(PERMISSIONS)
         recoverUnfinishedVideos()
     }
@@ -190,7 +217,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 applyHold()
                 controls.showRecording(state != RecordingState.IDLE)
                 showRecordingState()
-                if (state == RecordingState.RECORDING) startStatusUpdates() else stopStatusUpdates()
+                if (state == RecordingState.RECORDING) startDurationUpdates() else stopDurationUpdates()
             },
             onFinished = { report, error ->
                 showSaveResult(report, error)
@@ -280,7 +307,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.photoButton.isEnabled = counting != Shutter.RECORD && isCameraReady && canQueuePhoto() &&
             (state == RecordingState.IDLE || isRecording)
         // Membuka ulang kamera akan menggagalkan foto yang sedang diambil
-        screen.exposurePanel.economyButton.isEnabled = !isCapturingPhoto
+        screen.sheet.settingsPanel.quality.isEnabled = !isCapturingPhoto
         screen.thumbnail.isEnabled = state == RecordingState.IDLE
         screen.thumbnail.alpha = if (screen.thumbnail.isEnabled) 1f else DISABLED_ALPHA
         // Selama merekam tempat gambar kecil dipakai tombol jeda
@@ -336,39 +363,23 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         showRecordingStatus()
     }
 
-    private fun startStatusUpdates() {
+    private fun startDurationUpdates() {
         recordingStartedNs = System.nanoTime()
-        repeatEvery(DURATION_UPDATE_INTERVAL_MS, ::showRecordingStatus)
-        repeatEvery(STORAGE_CHECK_INTERVAL_MS, ::checkStorage)
+        durationUpdate.run()
     }
 
-    private fun stopStatusUpdates() {
-        // Hitung mundur foto ada di handler yang sama dan harus jalan terus
-        statusTasks.forEach(statusUpdates::removeCallbacks)
-        statusTasks.clear()
+    private fun stopDurationUpdates() {
+        statusUpdates.removeCallbacks(durationUpdate)
         screen.notices.hideRecording()
-    }
-
-    private fun repeatEvery(intervalMs: Long, action: () -> Unit) {
-        val task = object : Runnable {
-            override fun run() {
-                action()
-                statusUpdates.postDelayed(this, intervalMs)
-            }
-        }
-        statusTasks += task
-        task.run()
     }
 
     private fun showRecordingStatus() {
         val nowNs = System.nanoTime()
         val elapsedNs = nowNs - recordingStartedNs - recordingClock.pausedNs(nowNs)
         val elapsed = formatDuration(elapsedNs / NS_PER_SECOND)
-        val remaining = formatDuration(remainingRecordingSeconds(lastFreeBytes, totalBitrate))
         val isPaused = recordingClock.isPaused
         screen.notices.showRecording(
             if (isPaused) getString(R.string.recording_paused, elapsed) else elapsed,
-            getString(R.string.recording_remaining, remaining),
             isPaused,
         )
     }
@@ -378,15 +389,37 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         recordingWorker.execute {
             val freeBytes = freeVideoBytes()
             runOnUiThread {
-                if (session.state != RecordingState.RECORDING) return@runOnUiThread
-                lastFreeBytes = freeBytes
-                if (freeBytes < MIN_FREE_TO_CONTINUE_BYTES) {
+                if (!isOnScreen) return@runOnUiThread
+                showStorage(freeBytes)
+                if (session.state == RecordingState.RECORDING && freeBytes < MIN_FREE_TO_CONTINUE_BYTES) {
                     // Pesan antre, jadi hasil simpan tetap muncul sesudahnya
                     tell(getString(R.string.storage_full_stopped))
                     session.stop()
                 }
             }
         }
+    }
+
+    // Selagi menganggur, sisa rekam dihitung dengan setelan yang sekarang
+    private fun showStorage(freeBytes: Long) {
+        val bitrate = if (session.state == RecordingState.IDLE) {
+            val current = pipeline ?: return
+            recordingBitrate(current.sourceSize, current.hold, controls.fps)
+        } else {
+            totalBitrate
+        }
+        val minutesLeft = lowStorageMinutes(remainingRecordingSeconds(freeBytes, bitrate))
+        screen.statusBar.showMemory(isLow = minutesLeft != null)
+        screen.notices.showLowStorage(minutesLeft)
+    }
+
+    private fun showBattery(battery: Intent) {
+        val scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
+        if (scale <= 0) return
+        val percent = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / scale
+        val isLow = isBatteryLow(percent, isPluggedIn = battery.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
+        screen.statusBar.showBattery(percent, isLow)
+        screen.notices.showLowBattery(percent.takeIf { isLow })
     }
 
     // Pesan terpisah untuk penyebab, karena toast dipotong dua baris
@@ -458,8 +491,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (!canStartRecording()) return
         val currentPipeline = pipeline ?: return
         if (!hasPermissions()) return permissionRequest.launch(PERMISSIONS)
-        lastFreeBytes = freeVideoBytes()
-        if (lastFreeBytes < MIN_FREE_TO_START_BYTES) {
+        if (freeVideoBytes() < MIN_FREE_TO_START_BYTES) {
             return tell(getString(R.string.storage_too_low_to_record, MIN_FREE_TO_START_BYTES / BYTES_PER_MB))
         }
         recordingFps = controls.fps
@@ -529,11 +561,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // Rekaman tidak boleh mulai di balik dialog, karena tombol STOP tertutup
         countdown.cancel()
         // Cegah ketukan ganda selagi kemampuan HP dibaca
-        screen.exposurePanel.reportButton.isEnabled = false
+        screen.sheet.settingsPanel.reportRow.isEnabled = false
         thread(name = "device-report") {
             val report = buildDeviceReport(this)
             runOnUiThread {
-                screen.exposurePanel.reportButton.isEnabled = true
+                screen.sheet.settingsPanel.reportRow.isEnabled = true
                 // Dialog tidak boleh menutupi tombol STOP kalau rekaman sudah dimulai
                 if (isFinishing || isDestroyed || session.state != RecordingState.IDLE) return@runOnUiThread
                 // Hitung mundur bisa dimulai selagi laporan disusun
@@ -553,6 +585,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         startActivity(Intent.createChooser(send, null))
     }
 
+    // Baterai hanya didengarkan selama layar terlihat; keadaan sekarang langsung dikirim
+    override fun onStart() {
+        super.onStart()
+        registerReceiver(batteryListener, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+    }
+
     override fun onResume() {
         super.onResume()
         isOnScreen = true
@@ -563,6 +601,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         getSystemService(PowerManager::class.java).addThermalStatusListener(thermalListener)
         startCamera()
         refreshThumbnail()
+        storageWatch.run()
     }
 
     // Di layar terbagi, kamera yang direbut aplikasi lain kembali tanpa onResume
@@ -577,6 +616,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.notices.takePending().forEach(::toast)
         session.stop()
         updateStandby()
+        statusUpdates.removeCallbacks(storageWatch)
         orientationListener.disable()
         getSystemService(PowerManager::class.java).removeThermalStatusListener(thermalListener)
         super.onPause()
@@ -584,6 +624,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onStop() {
         camera.stop()
+        unregisterReceiver(batteryListener)
         super.onStop()
     }
 

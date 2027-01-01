@@ -2,6 +2,7 @@ package com.fariq.dualcam.ui
 
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.widget.Switch
 import com.fariq.dualcam.Config
 import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.PixelSize
@@ -12,6 +13,7 @@ import com.fariq.dualcam.camera.FlashMode
 import com.fariq.dualcam.camera.FpsChoice
 import com.fariq.dualcam.dragFrames
 import com.fariq.dualcam.settings.CameraSettings
+import com.fariq.dualcam.settings.ShootMode
 import com.fariq.dualcam.settings.TimerChoice
 
 // Peringatan cukup sekali per aplikasi dibuka, bukan per activity
@@ -19,7 +21,7 @@ private var isFlashWarningShown = false
 private const val CENTER_SNAP_DP = 8
 private const val CENTRE = 0.5f
 
-/** Menyambungkan tombol flash, timer, grid, Atur, zoom, fokus, dan geser area. */
+/** Menyambungkan tombol flash, timer, mode, lembar Atur dan Pengaturan, zoom, fokus, dan geser area. */
 class CameraControls(
     private val screen: CameraScreen,
     private val camera: CameraController,
@@ -27,6 +29,7 @@ class CameraControls(
     private val showMessage: (String) -> Unit,
     private val onStandbyTargetChanged: () -> Unit,
     private val onTimestampToggled: (isOn: Boolean) -> Unit,
+    private val onSheetChanged: (isOpen: Boolean) -> Unit,
     private val onFramesMoved: (FramePosition) -> Unit,
 ) {
     private val context = screen.context
@@ -37,12 +40,13 @@ class CameraControls(
     private var isFocusLocked = false
     // Mode Kereta di HP tanpa jarak fokus: yang menahan lensa hanya kunci fokus biasa
     private var isTrainFocusByLock = false
-    private var isPanelOpen = false
+    private var openSheet: SheetPage? = null
+    private val panel = screen.sheet.exposurePanel
+    private val settingsPanel = screen.sheet.settingsPanel
     private var dragStart = FramePosition()
     private var isHorizontalDrag = false
     private val manualControls = ManualControls(
-        screen.exposurePanel, camera, showMessage, onTrainModeChanged = ::holdTrainFocus, onFpsPicked = ::applyFps,
-        onChanged = { render() },
+        panel, camera, showMessage, onTrainModeChanged = ::holdTrainFocus, onChanged = { render() },
     )
 
     /** Bertahan selama activity hidup; kembali ke tengah saat aplikasi dibuka ulang. */
@@ -62,30 +66,14 @@ class CameraControls(
             settings.timer = TimerChoice.entries[(settings.timer.ordinal + 1) % TimerChoice.entries.size]
             render()
         }
-        screen.gridButton.setOnClickListener {
-            settings.isGridOn = !settings.isGridOn
+        screen.adjustButton.setOnClickListener { toggleSheet(SheetPage.ADJUST) }
+        screen.settingsButton.setOnClickListener { toggleSheet(SheetPage.SETTINGS) }
+        screen.sheetScrim.setOnClickListener { closeSheet() }
+        screen.modes.onPicked = {
+            settings.shootMode = it
             render()
         }
-        screen.exposurePanel.preRollButton.setOnClickListener {
-            settings.isPreRollOn = !settings.isPreRollOn
-            render()
-            onStandbyTargetChanged()
-        }
-        screen.exposurePanel.timestampButton.setOnClickListener {
-            settings.isTimestampOn = !settings.isTimestampOn
-            render()
-            onTimestampToggled(settings.isTimestampOn)
-            onStandbyTargetChanged()
-        }
-        screen.exposurePanel.economyButton.setOnClickListener {
-            settings.isEconomyOn = !settings.isEconomyOn
-            camera.setEconomy(settings.isEconomyOn)
-            render()
-        }
-        screen.adjustButton.setOnClickListener {
-            isPanelOpen = !isPanelOpen
-            render()
-        }
+        watchSettings()
         screen.zoomPill.onZoomPicked = ::setZoom
         screen.guide.watchPreviewGestures(
             onTap = ::tapFocus,
@@ -97,8 +85,45 @@ class CameraControls(
             },
             onDrag = ::dragTo,
         )
-        screen.exposurePanel.centerButton.setOnClickListener { moveFrames(FramePosition()) }
+        panel.centerRow.setOnClickListener { moveFrames(FramePosition()) }
         screen.guide.onCenterRequested = { moveFrames(FramePosition()) }
+        render()
+    }
+
+    private fun watchSettings() {
+        settingsPanel.fps.onPicked = ::applyFps
+        settingsPanel.quality.onPicked = {
+            settings.isEconomyOn = it
+            camera.setEconomy(it)
+            render()
+        }
+        settingsPanel.preRollSwitch.bind(settings.isPreRollOn) {
+            settings.isPreRollOn = it
+            onStandbyTargetChanged()
+        }
+        settingsPanel.gridSwitch.bind(settings.isGridOn) {
+            settings.isGridOn = it
+            render()
+        }
+        settingsPanel.timestampSwitch.bind(settings.isTimestampOn) {
+            settings.isTimestampOn = it
+            onTimestampToggled(it)
+            onStandbyTargetChanged()
+        }
+    }
+
+    private fun Switch.bind(isOnNow: Boolean, save: (Boolean) -> Unit) {
+        isChecked = isOnNow
+        setOnCheckedChangeListener { _, isOn -> save(isOn) }
+    }
+
+    private fun toggleSheet(page: SheetPage) {
+        openSheet = page.takeIf { it != openSheet }
+        render()
+    }
+
+    fun closeSheet() {
+        openSheet = null
         render()
     }
 
@@ -154,6 +179,8 @@ class CameraControls(
             camera.setTorch(false)
         }
         isBusyRecording = isRecording
+        // Isi Pengaturan tidak boleh berubah di tengah rekaman
+        if (isRecording && openSheet == SheetPage.SETTINGS) openSheet = null
         render()
     }
 
@@ -278,43 +305,43 @@ class CameraControls(
                 context.getString(R.string.timer_off)
             }
         }
-        screen.gridButton.apply {
-            visibility = visibleIf(!isBusyRecording)
-            isActive = settings.isGridOn
-            describe(if (isActive) R.string.grid_on else R.string.grid_off)
-        }
+        screen.showShutters(settings.shootMode, isBusyRecording)
         screen.guide.isGridOn = settings.isGridOn
         // Label berbagi tempat dengan keterangan "Terkunci"
         screen.guide.areLabelsShown = !isBusyRecording && !isFocusLocked
 
-        val hasAdjustments = manualControls.render(isBusyRecording)
+        val hasAdjustments = manualControls.render()
         val isOffCentre = framePosition != FramePosition()
-        // Saat merekam tanpa pengaturan dan semua area di tengah, panelnya kosong
-        val hasPanel = !isBusyRecording || hasAdjustments || isOffCentre
-        val isPanelShown = isPanelOpen && hasPanel
+        panel.showCanCenter(isOffCentre)
+        val frameRates = current?.frameRates.orEmpty().map(::FpsChoice)
+        settingsPanel.fps.show(settings.fps, listOf(FpsChoice.AUTO) + frameRates)
+        settingsPanel.quality.show(settings.isEconomyOn)
+        renderSheet(hasPanel = hasAdjustments || isOffCentre)
+    }
+
+    private fun renderSheet(hasPanel: Boolean) {
+        if (openSheet == SheetPage.ADJUST && !hasPanel) openSheet = null
+        screen.sheet.show(openSheet)
+        screen.sheetScrim.visibility = if (openSheet == null) View.GONE else View.VISIBLE
         screen.adjustButton.apply {
             visibility = visibleIf(hasPanel)
-            // Mode Kereta harus kelihatan walau panelnya tertutup
-            isActive = isPanelShown || manualControls.isTrainMode
+            // Mode Kereta harus kelihatan walau lembarnya tertutup
+            isActive = openSheet == SheetPage.ADJUST || manualControls.isTrainMode
             describe(
                 when {
-                    isPanelShown -> R.string.adjust_open
+                    openSheet == SheetPage.ADJUST -> R.string.adjust_open
                     manualControls.isTrainMode -> R.string.adjust_closed_train
                     else -> R.string.adjust_closed
                 }
             )
         }
-        screen.exposurePanel.apply {
-            visibility = if (isPanelShown) View.VISIBLE else View.GONE
-            showCanCenter(isOffCentre)
-            (reportButton.parent as View).visibility = visibleIf(!isBusyRecording)
-            (preRollButton.parent as View).visibility = visibleIf(!isBusyRecording)
-            showPreRoll(settings.isPreRollOn)
-            showToggles(!isBusyRecording)
-            showTimestamp(settings.isTimestampOn)
-            showEconomy(settings.isEconomyOn)
+        screen.settingsButton.apply {
+            visibility = visibleIf(!isBusyRecording)
+            isActive = openSheet == SheetPage.SETTINGS
+            describe(if (isActive) R.string.settings_open else R.string.settings_closed)
         }
-        screen.zoomPill.visibility = visibleIf(screen.zoomPill.hasChoices && !isPanelShown)
+        screen.zoomPill.visibility = visibleIf(screen.zoomPill.hasChoices && openSheet == null)
+        onSheetChanged(openSheet != null)
     }
 
     // INVISIBLE, bukan GONE: tombol lain tidak boleh bergeser

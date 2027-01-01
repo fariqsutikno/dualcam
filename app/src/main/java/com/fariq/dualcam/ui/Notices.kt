@@ -15,11 +15,12 @@ private const val TEXT_SP = 14f
 private const val DOT_SIZE_DP = 10
 private const val STANDBY_DOT_SIZE_DP = 6
 
-/** Semua keterangan yang ikut berputar sebagai satu blok: durasi rekam, siaga, kunci, HP panas, dan pesan. */
+/** Semua keterangan yang ikut berputar sebagai satu blok: durasi rekam, memori, baterai, siaga, kunci, HP panas, dan pesan. */
 class Notices(context: Context) : LinearLayout(context) {
     // Sengaja bukan live region: TalkBack tidak boleh membacakan durasi tiap detik
     private val elapsed = context.pill(TIME_TEXT_SP, RECORD_COLOR)
-    private val remaining = context.pill(TEXT_SP, PILL_COLOR)
+    private val lowStorage = warningPill()
+    private val lowBattery = warningPill()
     private val standby = context.pill(TEXT_SP, PILL_COLOR).apply { setText(R.string.pre_roll_standby) }
     private val lock = context.pill(TEXT_SP, PILL_COLOR).apply {
         setText(R.string.focus_locked)
@@ -42,12 +43,17 @@ class Notices(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_HORIZONTAL
         elapsed.showDot(Color.WHITE, DOT_SIZE_DP)
         standby.showDot(RECORD_COLOR, STANDBY_DOT_SIZE_DP)
-        for (view in listOf<TextView>(elapsed, remaining, standby, lock, overheating, message)) {
+        for (view in listOf<TextView>(elapsed, lowStorage, lowBattery, standby, lock, overheating, message)) {
             view.visibility = View.GONE
             addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(DOT_SIZE_DP) / 2
             })
         }
+    }
+
+    private fun warningPill() = context.pill(TEXT_SP, WARNING_BACKGROUND_COLOR).apply {
+        setTextColor(WARNING_TEXT_COLOR)
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
 
     private fun TextView.showDot(color: Int, sizeDp: Int) {
@@ -64,12 +70,22 @@ class Notices(context: Context) : LinearLayout(context) {
         standby.visibility = if (isStandingBy) VISIBLE else GONE
     }
 
-    fun showRecording(elapsedText: String, remainingText: String, isPaused: Boolean) {
+    /** null selama masih aman. */
+    fun showLowStorage(minutesLeft: Long?) {
+        minutesLeft?.let { lowStorage.showText(context.getString(R.string.memory_low, it)) }
+        lowStorage.visibility = if (minutesLeft == null) GONE else VISIBLE
+    }
+
+    /** null selama masih aman. */
+    fun showLowBattery(percent: Int?) {
+        percent?.let { lowBattery.showText(context.getString(R.string.battery_low, it)) }
+        lowBattery.visibility = if (percent == null) GONE else VISIBLE
+    }
+
+    fun showRecording(elapsedText: String, isPaused: Boolean) {
         (elapsed.background as GradientDrawable).setColor(if (isPaused) PAUSED_COLOR else RECORD_COLOR)
         elapsed.showText(elapsedText)
-        remaining.showText(remainingText)
         elapsed.visibility = VISIBLE
-        remaining.visibility = VISIBLE
     }
 
     // Dipanggil beberapa kali per detik, sedangkan setText selalu menyusun ulang layar walau isinya sama.
@@ -80,7 +96,6 @@ class Notices(context: Context) : LinearLayout(context) {
 
     fun hideRecording() {
         elapsed.visibility = GONE
-        remaining.visibility = GONE
     }
 
     fun showLocked(isLocked: Boolean) {

@@ -32,6 +32,12 @@ class CameraSettingsTest {
     }
 
     @Test
+    fun `mode awalnya VIDEO dan pilihan tersimpan dibaca kembali`() {
+        assertEquals(ShootMode.PHOTO, parseShootMode("PHOTO"))
+        for (stored in listOf(null, 0, "foto", true)) assertEquals(ShootMode.VIDEO, parseShootMode(stored))
+    }
+
+    @Test
     fun `tanggal awalnya mati`() {
         assertEquals(true, parseTimestampOn(true))
         for (stored in listOf(null, 1, "true")) assertEquals(false, parseTimestampOn(stored))
