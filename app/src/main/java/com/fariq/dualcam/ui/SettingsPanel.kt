@@ -23,7 +23,13 @@ class SettingsPanel(context: Context) : LinearLayout(context) {
     val preRollSwitch = context.switchRow(R.string.pre_roll, R.string.pre_roll_hint)
     val gridSwitch = context.switchRow(R.string.grid)
     val timestampSwitch = context.switchRow(R.string.timestamp)
-    val reportRow = context.linkRow(R.string.check_device)
+    val watermarkRow = context.linkRow(R.string.watermark).apply { showChevron() }
+    val reportRow = context.linkRow(R.string.check_device).apply { showChevron() }
+
+    fun showWatermark(text: String) {
+        val shown = text.ifEmpty { context.getString(R.string.watermark_off) }
+        watermarkRow.text = context.labelWithHint(R.string.watermark, shown)
+    }
 
     init {
         orientation = VERTICAL
@@ -32,7 +38,7 @@ class SettingsPanel(context: Context) : LinearLayout(context) {
             context.sheetTitle(R.string.settings),
             context.labeledRow(R.string.adjust_fps, fps),
             context.labeledRow(R.string.quality, quality),
-            preRollSwitch, gridSwitch, timestampSwitch, reportRow,
+            preRollSwitch, gridSwitch, timestampSwitch, watermarkRow, reportRow,
         )
         for (row in rows) addView(row, LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT)
     }

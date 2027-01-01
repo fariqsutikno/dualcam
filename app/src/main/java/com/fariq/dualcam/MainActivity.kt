@@ -162,7 +162,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         countdown = createCountdown()
         controls = CameraControls(
             screen, camera, CameraSettings(this), ::tell, onStandbyTargetChanged = ::updateStandby,
-            onTimestampToggled = { pipeline?.isTimestampOn = it },
+            onStampChanged = { pipeline?.stamp = it },
             onSheetChanged = { sheetBack.isEnabled = it },
         ) { pipeline?.framePosition = it }
         onBackPressedDispatcher.addCallback(this, sheetBack)
@@ -173,6 +173,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.thumbnail.setOnClickListener { openLastCapture() }
         screen.pauseButton.setOnClickListener { togglePause() }
         screen.sheet.settingsPanel.reportRow.setOnClickListener { showDeviceReport() }
+        screen.sheet.settingsPanel.watermarkRow.setOnClickListener {
+            // Rekaman tidak boleh mulai di balik dialog, karena tombol STOP tertutup
+            countdown.cancel()
+            controls.editWatermark()
+        }
         if (!hasPermissions()) permissionRequest.launch(PERMISSIONS)
         recoverUnfinishedVideos()
     }
@@ -234,8 +239,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val source: PixelSize,
         val hold: HoldOrientation,
         val fps: Int,
-        // Rekaman mundur yang sudah tertahan tidak boleh memakai pilihan tanggal yang lama
-        val isTimestampOn: Boolean,
+        // Rekaman mundur yang sudah tertahan tidak boleh memakai tanggal atau watermark yang lama
+        val stamp: Stamp,
     )
 
     private fun createStandby(): Standby<StandbyTarget, DualRecorder> {
@@ -267,7 +272,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             isRecoveryDone && session.state == RecordingState.IDLE
         val target = pipeline?.takeIf { isWanted }
         standby.update(
-            target?.let { StandbyTarget(it, it.sourceSize, it.hold, controls.fps, controls.isTimestampOn) },
+            target?.let { StandbyTarget(it, it.sourceSize, it.hold, controls.fps, controls.stamp) },
         )
     }
 
@@ -470,7 +475,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         pipeline = RenderPipeline(holder.surface, width, height).also {
             it.hold = sensedHold
             it.framePosition = controls.framePosition
-            it.isTimestampOn = controls.isTimestampOn
+            it.stamp = controls.stamp
         }
         startCamera()
     }
@@ -512,7 +517,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val hold = currentPipeline.hold
         val position = currentPipeline.framePosition
         val takenAtMs = System.currentTimeMillis()
-        val isTimestamped = controls.isTimestampOn
+        val stamp = controls.stamp
         isCapturingPhoto = true
         unsavedPhotos++
         showRecordingState()
@@ -523,7 +528,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             camera.takePhoto(
                 onJpeg = {
                     photoSaver.saveJpeg(
-                        it, sensorOrientation, hold, position, takenAtMs, isTimestamped, ::showPhotoResult,
+                        it, sensorOrientation, hold, position, takenAtMs, stamp, ::showPhotoResult,
                     )
                     finishPhotoCapture()
                 },
@@ -535,7 +540,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             )
         } else {
             currentPipeline.captureFrame(hold, position) { landscape, portrait ->
-                photoSaver.saveFrames(landscape, portrait, takenAtMs, isTimestamped, ::showPhotoResult)
+                photoSaver.saveFrames(landscape, portrait, takenAtMs, stamp, ::showPhotoResult)
                 runOnUiThread(::finishPhotoCapture)
             }
         }

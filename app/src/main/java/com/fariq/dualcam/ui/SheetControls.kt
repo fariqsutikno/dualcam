@@ -16,6 +16,8 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.Switch
+import android.widget.TextView
+import com.fariq.dualcam.R
 
 private const val TITLE_TEXT_SP = 16f
 private const val ROW_TEXT_SP = 14f
@@ -88,11 +90,12 @@ fun Context.sheetTitle(textRes: Int? = null) = boldText(TITLE_TEXT_SP).apply {
     isAccessibilityHeading = true
 }
 
-private fun Context.labelWithHint(labelRes: Int, hintRes: Int?): CharSequence {
+/** Label dengan baris penjelasan kecil di bawahnya. */
+fun Context.labelWithHint(labelRes: Int, hint: CharSequence?): CharSequence {
     val text = SpannableStringBuilder(getString(labelRes))
-    if (hintRes == null) return text
+    if (hint == null) return text
     val start = text.length
-    text.append('\n').append(getString(hintRes))
+    text.append('\n').append(hint)
     for (span in listOf(RelativeSizeSpan(HINT_TEXT_SCALE), ForegroundColorSpan(HINT_COLOR))) {
         text.setSpan(span, start, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
@@ -103,7 +106,7 @@ private fun Context.labelWithHint(labelRes: Int, hintRes: Int?): CharSequence {
 // SwitchCompat butuh AppCompat, yang tidak dipakai aplikasi ini
 @SuppressLint("UseSwitchCompatOrMaterialCode")
 fun Context.switchRow(labelRes: Int, hintRes: Int? = null) = Switch(this).apply {
-    text = labelWithHint(labelRes, hintRes)
+    text = labelWithHint(labelRes, hintRes?.let(::getString))
     textSize = ROW_TEXT_SP
     setTextColor(Color.WHITE)
     minHeight = dp(TOUCH_TARGET_DP)
@@ -118,6 +121,10 @@ fun Context.linkRow(labelRes: Int) = boldText(ROW_TEXT_SP).apply {
     minHeight = dp(TOUCH_TARGET_DP)
     isClickable = true
     isFocusable = true
+}
+
+fun TextView.showChevron() {
+    setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_chevron, 0)
 }
 
 /** Baris berlabel dengan pilihan di sisi kanannya. */

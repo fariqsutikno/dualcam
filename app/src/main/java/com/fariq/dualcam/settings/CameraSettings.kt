@@ -2,6 +2,8 @@ package com.fariq.dualcam.settings
 
 import android.content.Context
 import com.fariq.dualcam.Config
+import com.fariq.dualcam.MAX_WATERMARK_LENGTH
+import com.fariq.dualcam.StampCorner
 import com.fariq.dualcam.camera.FpsChoice
 
 enum class TimerChoice(val seconds: Int) { OFF(0), THREE(3), TEN(10) }
@@ -20,12 +22,19 @@ fun parsePreRollOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
 fun parseTimestampOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
+// Satu baris saja, juga kalau yang ditempel berisi baris baru
+fun parseWatermarkText(stored: Any?): String =
+    (stored as? String).orEmpty().replace('\n', ' ').trim().take(MAX_WATERMARK_LENGTH).trim()
+
+fun parseStampCorner(stored: Any?): StampCorner =
+    StampCorner.entries.firstOrNull { it.name == stored } ?: StampCorner.BOTTOM_LEFT
+
 fun parseEconomyOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
 // Versi lama selalu menyimpan angka, jadi kunci yang kosong berarti belum pernah disetel
 fun parseFps(stored: Any?) = FpsChoice(Config.FPS_CHOICES.firstOrNull { it == stored })
 
-/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, mode, rekam mundur, fps, tanggal, dan hemat yang disimpan. */
+/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, mode, rekam mundur, fps, tanggal, watermark, dan hemat yang disimpan. */
 class CameraSettings(context: Context) {
     private val preferences = context.getSharedPreferences("camera", Context.MODE_PRIVATE)
 
@@ -50,6 +59,14 @@ class CameraSettings(context: Context) {
         get() = parseTimestampOn(preferences.all[KEY_TIMESTAMP])
         set(value) = preferences.edit().putBoolean(KEY_TIMESTAMP, value).apply()
 
+    var watermarkText: String
+        get() = parseWatermarkText(preferences.all[KEY_WATERMARK])
+        set(value) = preferences.edit().putString(KEY_WATERMARK, value).apply()
+
+    var watermarkCorner: StampCorner
+        get() = parseStampCorner(preferences.all[KEY_WATERMARK_CORNER])
+        set(value) = preferences.edit().putString(KEY_WATERMARK_CORNER, value.name).apply()
+
     var isEconomyOn: Boolean
         get() = parseEconomyOn(preferences.all[KEY_ECONOMY])
         set(value) = preferences.edit().putBoolean(KEY_ECONOMY, value).apply()
@@ -65,6 +82,8 @@ class CameraSettings(context: Context) {
         const val KEY_FPS = "fps"
         const val KEY_SHOOT_MODE = "shoot_mode"
         const val KEY_ECONOMY = "economy"
+        const val KEY_WATERMARK = "watermark"
+        const val KEY_WATERMARK_CORNER = "watermark_corner"
         const val KEY_TIMESTAMP = "timestamp"
         const val KEY_PRE_ROLL = "pre_roll"
         const val KEY_GRID = "grid"

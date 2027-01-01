@@ -14,6 +14,7 @@ import com.fariq.dualcam.Crop
 import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
+import com.fariq.dualcam.Stamp
 import com.fariq.dualcam.landscapeCrop
 import com.fariq.dualcam.photo.framePhotoSize
 import com.fariq.dualcam.portraitCrop
@@ -95,8 +96,8 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     /** Geseran area video dan foto; boleh diubah selagi merekam. */
     @Volatile var framePosition = FramePosition()
 
-    /** Tanggal dan jam hanya dicetak di video; layar tetap bersih. */
-    @Volatile var isTimestampOn = false
+    /** Tanggal dan watermark hanya dicetak di video; layar tetap bersih. */
+    @Volatile var stamp = Stamp()
 
     init {
         runBlocking {
@@ -308,11 +309,12 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         val targets = recording.iterator()
         // Sekali per frame supaya kedua video menunjukkan detik yang sama
         val drawnAtMs = System.currentTimeMillis()
+        val printed = stamp
         for (target in targets) {
             try {
                 check(egl.makeCurrent(target.surface)) { eglFailure("eglMakeCurrent") }
                 draw(target, position)
-                if (isTimestampOn) drawTimestamp(target.size, drawnAtMs)
+                if (!printed.isEmpty) drawStamp(target.size, printed, drawnAtMs)
                 check(egl.swap(target.surface, timeNs)) { eglFailure("eglSwapBuffers") }
             } catch (e: Exception) {
                 targets.remove()
@@ -334,11 +336,11 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     }
 
     // Tulisan bukan alasan untuk kehilangan video, jadi galatnya tidak sampai ke onOutputFailure
-    private fun drawTimestamp(output: PixelSize, timeMs: Long) {
+    private fun drawStamp(output: PixelSize, printed: Stamp, timeMs: Long) {
         if (isTimestampBroken) return
         try {
             val overlay = timestampOverlay ?: TimestampOverlay().also { timestampOverlay = it }
-            overlay.draw(output, timeMs)
+            overlay.draw(output, printed, timeMs)
         } catch (e: Throwable) {
             // Termasuk OutOfMemoryError
             Log.e(LOG_TAG, "Tulisan waktu tidak bisa digambar", e)

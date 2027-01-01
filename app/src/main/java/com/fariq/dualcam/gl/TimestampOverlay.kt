@@ -5,10 +5,10 @@ import android.graphics.Canvas
 import android.opengl.GLES20
 import android.opengl.GLUtils
 import com.fariq.dualcam.PixelSize
-import com.fariq.dualcam.drawTimestamp
-import com.fariq.dualcam.formatTimestamp
-import com.fariq.dualcam.timestampLayout
-import com.fariq.dualcam.timestampPaint
+import com.fariq.dualcam.Stamp
+import com.fariq.dualcam.drawStamp
+import com.fariq.dualcam.fittedLayout
+import com.fariq.dualcam.stampWidthPx
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -16,10 +16,11 @@ import kotlin.math.ceil
 
 private const val MS_PER_SECOND = 1_000L
 
-/** Menggambar tulisan waktu di kiri bawah hasil video. Hanya dipakai di thread render. */
+/** Menggambar tanggal dan watermark di pojok hasil video. Hanya dipakai di thread render. */
 class TimestampOverlay {
     private class Label(val texture: Int) {
-        var second = -1L
+        // Tulisan dan detik yang ada di tekstur sekarang
+        var content: Pair<Stamp, Long>? = null
         var size = PixelSize(0, 0)
     }
 
@@ -28,20 +29,23 @@ class TimestampOverlay {
     private val quad: FloatBuffer = ByteBuffer.allocateDirect(8 * 4)
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
         .apply { put(floatArrayOf(-1f, -1f, 1f, -1f, -1f, 1f, 1f, 1f)); position(0) }
-    // Per sisi pendek, karena ukuran hurufnya bisa beda antara video landscape dan portrait
-    private val labels = mutableMapOf<Int, Label>()
+    // Per ukuran hasil, karena huruf yang dikecilkan bisa beda antara video landscape dan portrait
+    private val labels = mutableMapOf<PixelSize, Label>()
 
     /** Surface [output] harus sedang aktif. Blending dimatikan lagi supaya gambar kamera tidak terpengaruh. */
-    fun draw(output: PixelSize, timeMs: Long) {
-        val label = labels.getOrPut(minOf(output.width, output.height)) { Label(createTexture()) }
+    fun draw(output: PixelSize, stamp: Stamp, timeMs: Long) {
+        val label = labels.getOrPut(output) { Label(createTexture()) }
         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, label.texture)
-        val second = timeMs / MS_PER_SECOND
-        if (label.second != second) {
-            label.size = upload(output, formatTimestamp(timeMs))
-            label.second = second
+        // Tanpa tanggal tulisannya tidak berubah dari detik ke detik
+        val content = stamp to if (stamp.isDated) timeMs / MS_PER_SECOND else 0L
+        if (label.content != content) {
+            label.size = upload(output, stamp, timeMs)
+            label.content = content
         }
-        // Gambar setinggi dan selebar tulisannya, menempel di pojok kiri bawah
-        GLES20.glViewport(0, 0, label.size.width, label.size.height)
+        // Gambar setinggi dan selebar tulisannya, menempel di pojok pilihan. Titik nol GL ada di kiri bawah
+        val left = if (stamp.corner.isRight) output.width - label.size.width else 0
+        val bottom = if (stamp.corner.isBottom) 0 else output.height - label.size.height
+        GLES20.glViewport(left, bottom, label.size.width, label.size.height)
         GLES20.glUseProgram(program)
         GLES20.glEnableVertexAttribArray(aPosition)
         GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 0, quad)
@@ -70,15 +74,16 @@ class TimestampOverlay {
         GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
     }[0]
 
-    private fun upload(output: PixelSize, text: String): PixelSize {
-        val layout = timestampLayout(output)
+    private fun upload(output: PixelSize, stamp: Stamp, timeMs: Long): PixelSize {
+        val lines = stamp.lines(timeMs)
+        val layout = fittedLayout(lines, output)
         val size = PixelSize(
-            ceil(timestampPaint(layout).measureText(text) + 2 * layout.marginPx).toInt(),
-            ceil(layout.textSizePx + layout.marginPx).toInt(),
+            ceil(stampWidthPx(lines, layout)).toInt().coerceAtMost(output.width),
+            layout.blockHeightPx(lines.size),
         )
         val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
         try {
-            Canvas(bitmap).drawTimestamp(text, output)
+            Canvas(bitmap).drawStamp(lines, stamp.corner, layout)
             // Buang galat lama supaya pemeriksaan di bawah hanya melihat unggahan ini
             GLES20.glGetError()
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)

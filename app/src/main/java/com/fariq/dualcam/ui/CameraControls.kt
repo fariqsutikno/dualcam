@@ -7,6 +7,7 @@ import com.fariq.dualcam.Config
 import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.R
+import com.fariq.dualcam.Stamp
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.CameraFeatures
 import com.fariq.dualcam.camera.FlashMode
@@ -28,7 +29,7 @@ class CameraControls(
     private val settings: CameraSettings,
     private val showMessage: (String) -> Unit,
     private val onStandbyTargetChanged: () -> Unit,
-    private val onTimestampToggled: (isOn: Boolean) -> Unit,
+    private val onStampChanged: (Stamp) -> Unit,
     private val onSheetChanged: (isOpen: Boolean) -> Unit,
     private val onFramesMoved: (FramePosition) -> Unit,
 ) {
@@ -55,7 +56,8 @@ class CameraControls(
 
     val timer: TimerChoice get() = settings.timer
     val isPreRollOn: Boolean get() = settings.isPreRollOn
-    val isTimestampOn: Boolean get() = settings.isTimestampOn
+    /** Yang dicetak ke foto dan video. */
+    val stamp: Stamp get() = Stamp(settings.isTimestampOn, settings.watermarkText, settings.watermarkCorner)
     val fps: Int get() = settings.fps.encoderFps
 
     init {
@@ -107,8 +109,21 @@ class CameraControls(
         }
         settingsPanel.timestampSwitch.bind(settings.isTimestampOn) {
             settings.isTimestampOn = it
-            onTimestampToggled(it)
-            onStandbyTargetChanged()
+            applyStamp()
+        }
+    }
+
+    private fun applyStamp() {
+        onStampChanged(stamp)
+        onStandbyTargetChanged()
+    }
+
+    fun editWatermark() {
+        showWatermarkDialog(context, settings.watermarkText, settings.watermarkCorner) { text, corner ->
+            settings.watermarkText = text
+            settings.watermarkCorner = corner
+            applyStamp()
+            render()
         }
     }
 
@@ -316,6 +331,7 @@ class CameraControls(
         val frameRates = current?.frameRates.orEmpty().map(::FpsChoice)
         settingsPanel.fps.show(settings.fps, listOf(FpsChoice.AUTO) + frameRates)
         settingsPanel.quality.show(settings.isEconomyOn)
+        settingsPanel.showWatermark(settings.watermarkText)
         renderSheet(hasPanel = hasAdjustments || isOffCentre)
     }
 

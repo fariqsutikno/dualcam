@@ -37,4 +37,33 @@ class TimestampTest {
             assertTrue("$output tinggi", layout.textSizePx + layout.marginPx <= output.height)
         }
     }
+
+    @Test
+    fun `watermark di atas tanggal dan tanggal ikut pojoknya`() {
+        val both = Stamp(isDated = true, watermark = "St. Gubeng", watermarkCorner = StampCorner.TOP_RIGHT)
+        assertEquals(listOf("St. Gubeng", "02/01/2027 07:04:05"), both.lines(1_798_848_245_000, jakarta))
+        assertEquals(StampCorner.TOP_RIGHT, both.corner)
+        assertEquals(StampCorner.BOTTOM_LEFT, both.copy(watermark = "").corner)
+        assertEquals(listOf("St. Gubeng"), both.copy(isDated = false).lines(0, jakarta))
+        assertTrue(Stamp().isEmpty)
+    }
+
+    @Test
+    fun `huruf hanya mengecil kalau lebih lebar dari hasil dikurangi jarak tepi`() {
+        val layout = TimestampLayout(textSizePx = 45f)
+        assertEquals(layout, layout.shrunkToFit(widestPx = 990f, outputWidthPx = 1080))
+        val shrunk = layout.shrunkToFit(widestPx = 1980f, outputWidthPx = 1080)
+        assertEquals(22.5f, shrunk.textSizePx, 0.001f)
+        assertEquals(45f, shrunk.marginPx, 0f)
+    }
+
+    @Test
+    fun `dua baris menempel di pojok atas atau bawah`() {
+        val layout = TimestampLayout(textSizePx = 10f)
+        assertEquals(43, layout.blockHeightPx(lineCount = 2))
+        assertEquals(977f, layout.baselinePx(0, 2, 1000, StampCorner.BOTTOM_LEFT), 0.001f)
+        assertEquals(990f, layout.baselinePx(1, 2, 1000, StampCorner.BOTTOM_LEFT), 0.001f)
+        assertEquals(20f, layout.baselinePx(0, 2, 1000, StampCorner.TOP_LEFT), 0.001f)
+        assertEquals(33f, layout.baselinePx(1, 2, 1000, StampCorner.TOP_LEFT), 0.001f)
+    }
 }

@@ -1,5 +1,6 @@
 package com.fariq.dualcam.settings
 
+import com.fariq.dualcam.StampCorner
 import com.fariq.dualcam.camera.FpsChoice
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -35,6 +36,19 @@ class CameraSettingsTest {
     fun `mode awalnya VIDEO dan pilihan tersimpan dibaca kembali`() {
         assertEquals(ShootMode.PHOTO, parseShootMode("PHOTO"))
         for (stored in listOf(null, 0, "foto", true)) assertEquals(ShootMode.VIDEO, parseShootMode(stored))
+    }
+
+    @Test
+    fun `watermark satu baris paling panjang 40 karakter`() {
+        assertEquals("KA Argo Bromo, St. Gubeng", parseWatermarkText("  KA Argo Bromo,\nSt. Gubeng "))
+        assertEquals("a".repeat(40), parseWatermarkText("a".repeat(45)))
+        for (stored in listOf(null, 1, "   ")) assertEquals("", parseWatermarkText(stored))
+    }
+
+    @Test
+    fun `pojok watermark awalnya kiri bawah`() {
+        assertEquals(StampCorner.TOP_RIGHT, parseStampCorner("TOP_RIGHT"))
+        for (stored in listOf(null, 1, "atas")) assertEquals(StampCorner.BOTTOM_LEFT, parseStampCorner(stored))
     }
 
     @Test
