@@ -1,0 +1,50 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;font-family:var(--font-sans)}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:28px 20px}
+figure{margin:0}figcaption{font-size:13px;line-height:1.45;color:var(--muted-foreground);margin-top:10px}
+figcaption b{display:block;color:var(--foreground);font-size:14px;font-weight:600}
+.p{position:relative;height:440px;max-width:228px;margin:auto;background:#000;border-radius:24px;overflow:hidden;color:#fff;font-size:11px;box-shadow:0 0 0 1px var(--border)}
+.a{position:absolute}.r{display:flex;align-items:center;justify-content:space-between}
+.top{top:16px;left:14px;right:14px}.ic{width:28px;height:28px;border-radius:50%;background:#1c1c1e;display:grid;place-items:center}
+svg{width:15px;height:15px;fill:none;stroke:#fff;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.view{left:0;right:0;top:56px;height:258px;background:linear-gradient(#7d97a8 0 38%,#5d6f58 38% 52%,#6e675e 52%);overflow:hidden}
+.train{left:22%;top:31%;width:90%;height:27%;background:linear-gradient(#e9ecef 0 62%,#d8452e 62% 74%,#2b3440 74%);border-radius:12px 0 0 4px}
+.train:after{content:"";position:absolute;left:9%;right:0;top:16%;height:26%;background:repeating-linear-gradient(90deg,#26313c 0 15px,#e9ecef 15px 21px)}
+.l{left:0;right:0;top:31%;height:50%;border:1px solid #fffc}.pt{left:22%;right:22%;top:0;bottom:0;border:1.5px solid #ffd60a}
+.tag{font-size:8px;font-weight:700;background:#0009;padding:2px 6px;border-radius:9px}
+.modes{bottom:96px;left:0;right:0;display:flex;justify-content:center;gap:20px;font-weight:700;letter-spacing:.02em;color:#aaa}.on{color:#ffd60a}
+.bot{bottom:24px;left:20px;right:20px}.th{width:38px;height:38px;border-radius:9px;background:linear-gradient(#7d97a8 40%,#d8452e 40% 55%,#6e675e 55%)}
+.sh{width:60px;height:60px;border-radius:50%;border:3px solid #fff;display:grid;place-items:center}.sh i{width:48px;height:48px;border-radius:50%;background:#ff3b30}.w i{background:#fff}
+.sm{width:38px;height:38px;border-width:2px}.sm i{width:29px;height:29px}
+.sheet{left:0;right:0;bottom:0;background:#1c1c1e;border-radius:20px 20px 0 0;padding:14px 14px 18px}
+.row{display:flex;justify-content:space-between;align-items:center;min-height:36px;border-top:1px solid #ffffff14}.row:first-of-type{border:0}
+.row small{display:block;color:#a1a1a6;font-size:9.5px}.sw{width:32px;height:19px;border-radius:10px;background:#48484a;position:relative;flex:none}.sw:after{content:"";position:absolute;width:15px;height:15px;border-radius:50%;background:#fff;top:2px;left:2px}.sw.y{background:#ffd60a}.sw.y:after{left:15px}
+.seg{display:flex;background:#3a3a3c;border-radius:9px;padding:2px;flex:none}.seg span{padding:4px 9px;border-radius:7px}.seg .s{background:#ffd60a;color:#000;font-weight:700}
+h4{margin:0 0 6px;font-size:13px}.chips{display:flex;justify-content:space-between;font-weight:600;color:#c7c7cc}.chips span{padding:6px 7px;border-radius:14px}.chips .s{background:#ffd60a;color:#000}
+.rule{height:22px;margin-top:12px;background:repeating-linear-gradient(90deg,#8e8e93 0 1px,transparent 1px 9px);position:relative}.rule:after{content:"";position:absolute;left:50%;top:-5px;height:32px;width:2px;background:#ffd60a}
+.wm{left:9px;bottom:8px;font-size:9px;font-weight:700;line-height:1.35;text-shadow:0 1px 2px #000}
+.film{display:flex;gap:4px;justify-content:center;left:0;right:0;bottom:70px}.film i{width:27px;height:36px;border-radius:4px;background:linear-gradient(#7d97a8 40%,#d8452e 40% 55%,#6e675e 55%);opacity:.5}.film .s{opacity:1;outline:2px solid #ffd60a}
+.g{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}.p{max-width:300px;height:330px}.view{top:92px;height:238px}
+.st{top:56px;left:14px;right:14px;height:26px;display:flex;align-items:center;justify-content:space-between}
+.grp{display:flex;align-items:center;gap:12px;font-weight:600;font-size:11.5px}.k{display:flex;align-items:center;gap:5px}.k svg{width:19px;height:19px}
+.ok{stroke:#34c759}.bad{background:#3a1210;color:#ff8078;padding:4px 9px;border-radius:13px}.bad svg{stroke:#ff8078}.bad svg [fill="#fff"]{fill:#ff8078}.dur{background:#ff3b30;border-radius:13px;padding:4px 10px;font-weight:700;font-size:12px;font-variant-numeric:tabular-nums}.dur:before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#fff;margin-right:6px}
+</style></head><body><div class="g" id="g"></div><script>
+const I={f:'<svg viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg>',t:'<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4M10 2h4"/></svg>',a:'<svg viewBox="0 0 24 24"><path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.5"/><circle cx="8" cy="16" r="2.5"/></svg>',g:'<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',b:'<svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg>',s:'<svg viewBox="0 0 24 24"><path d="M12 15V4m0 0L8 8m4-4 4 4M5 13v7h14v-7"/></svg>',o:'<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m5 17 5-5 4 4 2-2 4 4"/></svg>'};
+const ic=k=>`<div class="ic">${I[k]}</div>`;
+const top_=`<div class="a top r">${ic('f')}${ic('t')}${ic('a')}${ic('g')}</div>`;
+const view=`<div class="a view"><div class="a train"></div><div class="a l"></div><div class="a pt"></div><span class="a tag" style="left:6px;top:33%">LANDSCAPE</span><span class="a tag on" style="left:50%;top:5px;transform:translateX(-50%)">PORTRAIT</span></div>`;
+const cam=(v)=>top_+view+`<div class="a modes"><span class="${v?'':'on'}">FOTO</span><span class="${v?'on':''}">VIDEO</span></div><div class="a bot r"><div class="th"></div><div class="sh ${v?'':'w'}"><i></i></div><div class="sh sm ${v?'w':''}"><i></i></div></div>`;
+const row=(t,s,c)=>`<div class="row"><div>${t}${s?`<small>${s}</small>`:''}</div>${c}</div>`;
+const sw=y=>`<div class="sw ${y?'y':''}"></div>`,seg=(x,i)=>`<div class="seg">${x.map((q,j)=>`<span class="${j==i?'s':''}">${q}</span>`).join('')}</div>`;
+
+const mem=ok=>`<svg viewBox="0 0 24 24"><path d="M8 3h9a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7z"/>${ok?'<path class="ok" stroke-width="2.6" d="m8.5 13.5 2.6 2.6 4.6-5"/>':'<path d="M12 9.500v4.500M12 17.300v.1"/>'}</svg>`;
+const bat=p=>`<svg viewBox="0 0 26 24" style="width:23px"><rect x="2" y="7" width="19" height="10" rx="2.500"/><path d="M24 10.500v3"/><rect x="4" y="9" width="${15*p/100}" height="6" rx="1" fill="#fff" stroke="none"/></svg>`;
+const m=t=>`<span class="k ${t?'bad':''}">${mem(!t)}${t||''}</span>`,b=(p,low)=>`<span class="k ${low?'bad':''}">${bat(p)}${low?'Baterai ':''}${p}%</span>`;
+const scr=(dur,a)=>top_+`<div class="a st">${dur?`<span class="dur">${dur}</span>`:'<span></span>'}<div class="grp">${a}</div></div>`+view;
+const S=[
+['Siap, semua aman','Kartu memori bercentang dan sisa baterai. Tanpa angka jam.',scr('',m()+b(67))],
+['Merekam, semua aman','Durasi di kiri, ikon tetap kecil di kanan.',scr('00:42',m()+b(66))],
+['Memori di bawah 30 menit','Ikon berubah merah dan baru ada tulisannya.',scr('12:08',m('Cukup 25 menit')+b(58))],
+['Baterai 15% ke bawah','Baterai ikut merah. Memori tetap ikon saja.',scr('31:20',m()+b(14,1))]];
+g.innerHTML=S.map(s=>`<figure><div class="p">${s[2]}</div><figcaption><b>${s[0]}</b>${s[1]}</figcaption></figure>`).join('');
+</script></body></html>
