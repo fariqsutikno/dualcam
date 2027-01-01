@@ -1,0 +1,95 @@
+Xiaomi 23108RN04Y
+Android 15 (API 35)
+
+Kamera belakang 0
+Level perangkat keras: FULL
+Ukuran SurfaceTexture:
+  3264x2448 (8.0 MP, 20 fps)
+  2560x1920 (4.9 MP, 30 fps)
+  2560x1440 (3.7 MP, 30 fps)
+  1920x1440 (2.8 MP, 30 fps)
+  2400x1080 (2.6 MP, 30 fps)
+  2340x1080 (2.5 MP, 30 fps)
+  1920x1088 (2.1 MP, 30 fps)
+  1920x1080 (2.1 MP, 30 fps)
+  1440x1088 (1.6 MP, 30 fps)
+  1440x1080 (1.6 MP, 30 fps)
+  1280x960 (1.2 MP, 30 fps)
+  1080x1080 (1.2 MP, 30 fps)
+  1600x720 (1.2 MP, 30 fps)
+  1560x720 (1.1 MP, 30 fps)
+  1520x720 (1.1 MP, 30 fps)
+  1440x720 (1.0 MP, 30 fps)
+  1280x720 (0.9 MP, 30 fps)
+  1080x720 (0.8 MP, 30 fps)
+  960x720 (0.7 MP, 30 fps)
+  720x720 (0.5 MP, 30 fps)
+  720x480 (0.3 MP, 30 fps)
+  640x480 (0.3 MP, 30 fps)
+  640x360 (0.2 MP, 30 fps)
+  480x320 (0.2 MP, 30 fps)
+  352x288 (0.1 MP, 30 fps)
+  320x240 (0.1 MP, 30 fps)
+  192x144 (0.0 MP, 30 fps)
+  176x144 (0.0 MP, 30 fps)
+  192x108 (0.0 MP, 30 fps)
+  160x96 (0.0 MP, 30 fps)
+Ukuran JPEG:
+  3264x2448 (8.0 MP, 20 fps)
+  2560x1920 (4.9 MP, 30 fps)
+  2560x1440 (3.7 MP, 30 fps)
+  1920x1440 (2.8 MP, 30 fps)
+  2400x1080 (2.6 MP, 30 fps)
+  2340x1080 (2.5 MP, 30 fps)
+  1920x1088 (2.1 MP, 30 fps)
+  1920x1080 (2.1 MP, 30 fps)
+  1440x1088 (1.6 MP, 30 fps)
+  1440x1080 (1.6 MP, 30 fps)
+  1280x960 (1.2 MP, 30 fps)
+  1080x1080 (1.2 MP, 30 fps)
+  1600x720 (1.2 MP, 30 fps)
+  1560x720 (1.1 MP, 30 fps)
+  1520x720 (1.1 MP, 30 fps)
+  1440x720 (1.0 MP, 30 fps)
+  1280x720 (0.9 MP, 30 fps)
+  1080x720 (0.8 MP, 30 fps)
+  960x720 (0.7 MP, 30 fps)
+  720x720 (0.5 MP, 30 fps)
+  720x480 (0.3 MP, 30 fps)
+  640x480 (0.3 MP, 30 fps)
+  640x360 (0.2 MP, 30 fps)
+  480x320 (0.2 MP, 30 fps)
+  352x288 (0.1 MP, 30 fps)
+  320x240 (0.1 MP, 30 fps)
+  176x144 (0.0 MP, 30 fps)
+JPEG resolusi tinggi:
+  4080x3072 (12.5 MP, 15 fps)
+  4032x3024 (12.2 MP, 15 fps)
+  3072x3072 (9.4 MP, 15 fps)
+  4080x2288 (9.3 MP, 15 fps)
+  4080x1840 (7.5 MP, 15 fps)
+JPEG mode resolusi maksimum: tidak ada
+SENSOR_PIXEL_MODE: tidak didukung
+
+Encoder H.264
+c2.mtk.avc.encoder
+  Lebar maks 2560, tinggi maks 2560
+  1920x1080 30 fps: didukung
+  1080x1920 30 fps: didukung
+  maxSupportedInstances: 10
+OMX.MTK.VIDEO.ENCODER.AVC
+  Lebar maks 2560, tinggi maks 2560
+  1920x1080 30 fps: didukung
+  1080x1920 30 fps: didukung
+  maxSupportedInstances: 10
+c2.android.avc.encoder
+  Lebar maks 640, tinggi maks 640
+  1920x1080 30 fps: tidak didukung
+  1080x1920 30 fps: tidak didukung
+  maxSupportedInstances: 32
+OMX.google.h264.encoder
+  Lebar maks 640, tinggi maks 640
+  1920x1080 30 fps: tidak didukung
+  1080x1920 30 fps: tidak didukung
+  maxSupportedInstances: 32
+

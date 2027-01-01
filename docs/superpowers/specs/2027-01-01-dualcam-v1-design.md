@@ -146,6 +146,11 @@ Layar utama punya tombol "Cek HP" yang menampilkan teks dan bisa dibagikan. Isin
 
 Laporan ini menjawab dua hal untuk Redmi 13C sebelum tahap 2 dan 3: apakah 50MP terbuka, dan apakah ada sumber di atas 1080p pada 30 fps.
 
+Hasil [laporan Redmi 13C](../../perangkat/redmi-13c-android-15.txt):
+
+- 50MP tidak terbuka untuk aplikasi lain. Foto terbesar 4080x3072 (12,5 MP), atau 4080x2288 (9,3 MP) untuk 16:9. Jalur `SENSOR_PIXEL_MODE` belum bisa diuji tanpa HP lain yang mendukung.
+- Ada sumber 2560x1920 dan 2560x1440 pada 30 fps; 4K tidak ada.
+
 ### 4.8 Build dan tanda tangan
 
 - CI membangun `release` tanpa minify, ditandatangani satu keystore tetap dari GitHub Secrets: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
@@ -204,7 +209,7 @@ Laporan ini menjawab dua hal untuk Redmi 13C sebelum tahap 2 dan 3: apakah 50MP 
 ### 6.1 Ukuran sumber
 
 - Kualitas otomatis meminta 3840x2160 untuk `Preview` memakai `ResolutionSelector` dengan `ResolutionStrategy` eksplisit. Tanpa strategi eksplisit, CameraX membatasi `Preview` ke 1080p.
-- Kalau 4K tidak tersedia, coba 2560x1440 yang dilaporkan sanggup 30 fps. Portrait dari sumber ini 810x1440. Encoder landscape tetap 1920x1080. Ini dipakai hanya setelah lolos uji di HP yang hanya merekam 1080p, dimulai dari Redmi 13C.
+- Kalau 4K tidak tersedia, coba 2560x1920 (4:3) yang dilaporkan sanggup 30 fps. Portrait memakai tinggi penuh, jadi 1080x1920 tanpa pembesaran; landscape memakai 2560x1440 bagian tengahnya. Akibatnya portrait melihat lebih banyak ke atas dan bawah daripada landscape, dan kotak panduan harus menunjukkannya. Pilihan berikutnya 2560x1440, dengan portrait 810x1440. Keduanya dipakai hanya setelah lolos uji kelancaran dan panas, dimulai dari Redmi 13C.
 - 4K hanya dicoba kalau `CamcorderProfile` kamera punya `QUALITY_2160P` dan CameraX melaporkan 30 fps untuk ukuran itu. Selain itu pakai 1920x1080.
 - Kalau CameraX menolak kombinasi 4K, ikat ulang sekali dengan 1080p.
 - Ukuran yang dipakai adalah ukuran dari `SurfaceRequest`, bukan ukuran yang diminta. Kalau rasionya bukan 16:9, pipeline memotong bagian tengahnya.
@@ -215,6 +220,7 @@ Laporan ini menjawab dua hal untuk Redmi 13C sebelum tahap 2 dan 3: apakah 50MP 
 | Sumber | Landscape | Portrait |
 |---|---|---|
 | 3840x2160 | 1920x1080, 16 Mbps | 1080x1920, 10 Mbps |
+| 2560x1920 | 1920x1080, 16 Mbps | 1080x1920, 10 Mbps |
 | 2560x1440 | 1920x1080, 16 Mbps | 810x1440, 7 Mbps |
 | 1920x1080 | 1920x1080, 16 Mbps | 608x1080, 5 Mbps |
 
