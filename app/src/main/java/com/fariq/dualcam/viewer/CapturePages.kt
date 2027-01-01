@@ -10,7 +10,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.MediaController
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.recyclerview.widget.RecyclerView
@@ -41,8 +40,13 @@ class CapturePage(context: Context) : RecyclerView.ViewHolder(FrameLayout(contex
     private var capture: Capture? = null
     private var loading: Future<*>? = null
     private var player: VideoView? = null
-    private var controller: MediaController? = null
-    var onPlay: () -> Unit = {}
+    /** Video mulai diputar di halaman ini, atau null kalau sudah berhenti. */
+    var onVideoChanged: (VideoView?) -> Unit = {}
+    var areControlsShown = true
+        set(value) {
+            field = value
+            showPlayButton()
+        }
 
     init {
         val match = ViewGroup.LayoutParams.MATCH_PARENT
@@ -59,7 +63,7 @@ class CapturePage(context: Context) : RecyclerView.ViewHolder(FrameLayout(contex
         clear()
         capture = shown
         picture.contentDescription = description
-        playButton.visibility = if (shown.isVideo) View.VISIBLE else View.GONE
+        showPlayButton()
         val context = root.context.applicationContext
         loading = decoder.submit {
             val bitmap = try {
@@ -82,44 +86,47 @@ class CapturePage(context: Context) : RecyclerView.ViewHolder(FrameLayout(contex
         capture = null
         picture.setImageDrawable(null)
         failureText.visibility = View.GONE
+        showPlayButton()
     }
 
     fun stopVideo() {
         val video = player ?: return
         player = null
-        controller?.hide()
-        controller = null
         video.stopPlayback()
         root.removeView(video)
         picture.visibility = View.VISIBLE
-        playButton.visibility = View.VISIBLE
+        showPlayButton()
+        onVideoChanged(null)
+    }
+
+    private fun showPlayButton() {
+        val isOffered = capture?.isVideo == true && player == null && areControlsShown
+        playButton.visibility = if (isOffered) View.VISIBLE else View.GONE
     }
 
     private fun play() {
         val uri = capture?.uri ?: return
-        onPlay()
         val video = VideoView(root.context)
-        val controls = MediaController(root.context)
         player = video
-        controller = controls
         val match = ViewGroup.LayoutParams.MATCH_PARENT
         root.addView(video, FrameLayout.LayoutParams(match, match, Gravity.CENTER))
         video.contentDescription = picture.contentDescription
-        video.setMediaController(controls)
         video.setOnPreparedListener {
             picture.visibility = View.INVISIBLE
-            video.start()
-            controls.show()
         }
+        video.setOnCompletionListener { stopVideo() }
         video.setOnErrorListener { _, what, extra ->
             Log.w(LOG_TAG, "$uri gagal diputar: $what/$extra")
             stopVideo()
             showFailure()
             true
         }
-        playButton.visibility = View.GONE
+        showPlayButton()
         failureText.visibility = View.GONE
         video.setVideoURI(uri)
+        // Sebelum siap, start() hanya dicatat; jeda sebelum siap tetap berlaku
+        video.start()
+        onVideoChanged(video)
     }
 
     private fun showFailure() {

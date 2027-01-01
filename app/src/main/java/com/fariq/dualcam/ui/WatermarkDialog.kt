@@ -30,7 +30,7 @@ fun showWatermarkDialog(
 ) {
     val input = EditText(context).apply {
         setText(text)
-        setHint(R.string.watermark_hint)
+        hint = context.getString(R.string.watermark_hint, MAX_WATERMARK_LENGTH)
         isSingleLine = true
         filters = arrayOf(InputFilter.LengthFilter(MAX_WATERMARK_LENGTH))
     }
