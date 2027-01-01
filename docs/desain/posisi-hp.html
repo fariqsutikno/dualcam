@@ -1,0 +1,50 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><style>
+figure{margin:0 0 28px} figcaption{margin:0 0 8px;color:var(--foreground);font-size:14px} figcaption span{color:var(--muted-foreground)}
+svg{display:block;width:100%;height:auto} text{font-family:var(--font-sans)}
+</style></head><body><main id="m"></main><script>
+const Y='#FFD60A',W='#fff',R='#FF3B30'
+const I={ // ikon 24x24
+flash:'<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>',
+timer:'<circle cx="12" cy="13" r="8"/><path d="M12 13V9M9.5 2.5h5"/>',
+grid:'<path d="M4 4h16v16H4zM9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/>',
+atur:'<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'}
+const icon=(n,x,y,on)=>`<circle cx="${x}" cy="${y}" r="21" fill="${on?'#3a3a3c':'#1c1c1e'}"/><g transform="translate(${x-11} ${y-11}) scale(.92)" fill="none" stroke="${on?Y:W}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${I[n]}</g>`
+const win=(x,y,w,h)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="#26323c"/>`
+const scene=`<g clip-path="url(#pv)"><rect x="80" width="640" height="360" fill="url(#sky)"/>
+<path d="M80 205 160 160 235 190 330 128 430 182 520 142 610 188 720 150V260H80z" fill="#7f9aa3"/>
+<path d="M80 226 170 196 300 220 420 200 560 222 720 196V290H80z" fill="#4f6f58"/>
+<path d="M80 262H720V360H80z" fill="#6d6a62"/><path d="M80 300H720V360H80z" fill="#5a5750"/>
+<g stroke="#3d3a35" stroke-width="5">${Array.from({length:33},(_,i)=>`<path d="M${80+i*20} 277l-7 11"/>`).join('')}</g>
+<path d="M80 277H720M80 285H720" stroke="#c9c6bf" stroke-width="2"/>
+<g><path d="M308 176h142q26 0 34 30l6 38q2 14-10 14H308z" fill="#f1efe9"/><path d="M308 226h180l3 18q1 14-11 14H308z" fill="#c8382f"/>
+<path d="M447 186h10q12 0 17 20l2 10h-29z" fill="#26323c"/>${win(414,188,24,26)}<g stroke="#b9b5ab" stroke-width="2">${[322,334,346,358,370,382,394].map(x=>`<path d="M${x} 190v28"/>`).join('')}</g><circle cx="480" cy="236" r="4.5" fill="#fff3b0"/></g>
+${[-60,128].map(x=>`<path d="M${x+4} 178h168v80H${x+4}z" fill="#e6e6e4"/><path d="M${x+4} 226h168v14H${x+4}z" fill="#2c5d8f"/>`+[0,1,2,3,4].map(i=>win(x+16+i*31,192,22,22)).join('')).join('')}
+<g fill="#22211f">${[95,112,148,165,270,287,330,350,370,430,450,470].map(x=>`<circle cx="${x}" cy="266" r="10"/>`).join('')}</g></g>`
+const kotak=`<path d="M80 0h219v360H80zM501 0h219v360H501z" fill="#000" opacity=".22"/><g fill="none" stroke="${W}" stroke-width="1" opacity=".65"><path d="M299 0V360M501 0V360"/></g><g fill="none" stroke="${Y}" stroke-width="2.5" stroke-linecap="round"><path d="M299 24V3H320M480 3H501V24M501 336V357H480M320 357H299V336"/></g>`
+const thirds=`<g stroke="#fff" opacity=".4"><path d="M293.3 0V360M506.7 0V360M80 120H720M80 240H720"/></g>`
+const pil=(x,y,w,h,t,o={})=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${h/2}" fill="${o.bg||'#000'}" opacity="${o.op??.5}"/><text x="${x+w/2}" y="${y+h/2+4.5}" text-anchor="middle" font-size="${o.fs||13}" font-weight="600" fill="${o.c||W}">${t}</text>`
+const zoom=y=>`<rect x="332" y="${y}" width="136" height="36" rx="18" fill="#000" opacity=".45"/>`+[['1×',354,1],['2',387],['5',417],['10',447]].map(([t,x,on])=>(on?`<circle cx="${x}" cy="${y+18}" r="15" fill="#000" opacity=".5"/>`:'')+`<text x="${x}" y="${y+22.5}" text-anchor="middle" font-size="13" font-weight="600" fill="${on?Y:W}">${t}</text>`).join('')
+const kanan=rec=>`<g clip-path="url(#th)"><rect x="741" y="30" width="38" height="38" fill="#7f9aa3"/><path d="M741 56h38v12h-38z" fill="#4f6f58"/><path d="M745 48h26l6 8v4h-32z" fill="#f1efe9"/></g>
+<circle cx="760" cy="180" r="32" fill="none" stroke="#fff" stroke-width="3.5"/>${rec?`<rect x="747" y="167" width="26" height="26" rx="6" fill="${R}"/>`:`<circle cx="760" cy="180" r="26" fill="${R}"/>`}
+<circle cx="760" cy="290" r="22" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="760" cy="290" r="17" fill="#fff"/>`
+const panel=`<rect x="96" y="246" width="608" height="100" rx="24" fill="#111113" opacity=".86"/>`+
+[['EV','0,0'],['ISO','Auto'],['SHUTTER','1/1000',1],['WARNA','Auto'],['FPS','30']].map(([a,b,on],i)=>{const x=156+i*122;return `${on?`<rect x="${x-52}" y="254" width="104" height="42" rx="14" fill="#2c2c2e"/>`:''}<text x="${x}" y="270" text-anchor="middle" font-size="10.5" fill="#aeaeb2">${a}</text><text x="${x}" y="288" text-anchor="middle" font-size="15" font-weight="600" fill="${on?Y:W}">${b}</text>`}).join('')+
+`<g stroke="#fff" stroke-width="1.5" stroke-linecap="round">${Array.from({length:49},(_,i)=>`<path opacity="${i%6?.35:.8}" d="M${112+i*12} ${i%6?314:310}V322"/>`).join('')}</g><path d="M400 304V324" stroke="${Y}" stroke-width="3" stroke-linecap="round"/>`+
+[['1/60',184],['1/250',292],['1/4000',508],['1/8000',616]].map(([t,x])=>`<text x="${x}" y="338" text-anchor="middle" font-size="10.5" fill="#aeaeb2">${t}</text>`).join('')
+const kiri=(s)=>s==='rec'?icon('atur',40,318):icon('flash',40,42)+icon('timer',40,134)+icon('grid',40,226,s==='atur')+icon('atur',40,318,s==='atur')
+const defs='<defs><clipPath id="pv"><path d="M80 0H720V360H80z"/></clipPath><clipPath id="tegak"><path d="M0 0H360V640H0z"/></clipPath><clipPath id="th"><rect x="741" y="30" width="38" height="38" rx="10"/></clipPath><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#8fb4cc"/><stop offset=".6" stop-color="#e9dcc3"/></linearGradient></defs>'
+// Adegan tinggi: langit dan tanah diperluas, kereta tetap tegak
+const adeganTegak=`<g clip-path="url(#tegak)"><rect width="360" height="640" fill="#8fb4cc"/><rect y="400" width="360" height="240" fill="#5a5750"/><g transform="translate(-225 150) scale(1)">${scene}</g></g>`
+const panah='<g fill="none" stroke="'+Y+'" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">'
+const tidur=`<svg viewBox="-12 -12 824 384" role="img" aria-label="HP tidur">${defs}<rect x="-10" y="-10" width="820" height="380" rx="44" fill="#000" stroke="#55555a" stroke-width="2"/>${scene}${kotak}${kiri('siap')}${kanan(false)}
+${pil(96,14,118,28,'LANDSCAPE',{op:.6})}${pil(345,14,110,28,'PORTRAIT',{op:.6,c:Y})}</svg>`
+const b=(n,x,y)=>icon(n,x,y)
+const berdiri=`<svg viewBox="-12 -12 384 824" role="img" aria-label="HP berdiri">${defs}<rect x="-10" y="-10" width="380" height="820" rx="44" fill="#000" stroke="#55555a" stroke-width="2"/>
+<g transform="translate(0 60)">${adeganTegak}<path d="M0 0H360V219H0zM0 421H360V640H0z" fill="#000" opacity=".22"/><path d="M0 219H360M0 421H360" stroke="#fff" opacity=".65"/><g fill="none" stroke="${Y}" stroke-width="2.5" stroke-linecap="round"><path d="M3 240V219H24M336 219H357V240M357 400V421H336M24 421H3V400"/></g>
+${pil(125,14,110,28,'PORTRAIT',{op:.6})}${pil(121,229,118,28,'LANDSCAPE',{op:.6,c:Y})}</g>
+${b('flash',54,30)}${b('timer',138,30)}${b('grid',222,30)}${b('atur',306,30)}
+<g transform="translate(-684 705)">${'<g clip-path="url(#th)"><rect x="741" y="30" width="38" height="38" fill="#7f9aa3"/><path d="M741 56h38v12h-38z" fill="#4f6f58"/><path d="M745 48h26l6 8v4h-32z" fill="#f1efe9"/></g>'}</g>
+<circle cx="180" cy="754" r="32" fill="none" stroke="#fff" stroke-width="3.5"/><circle cx="180" cy="754" r="26" fill="${R}"/><circle cx="284" cy="754" r="22" fill="none" stroke="#fff" stroke-width="2.5"/><circle cx="284" cy="754" r="17" fill="#fff"/></svg>`
+m.innerHTML=`<figure><figcaption><b>HP tidur</b> <span>seluruh gambar = landscape, kotak tengah = portrait</span></figcaption>${tidur}</figure>
+<figure><figcaption><b>HP berdiri</b> <span>seluruh gambar = portrait, kotak tengah = landscape</span></figcaption><div style="max-width:300px;margin:auto">${berdiri}</div></figure>`
+</script></body></html>

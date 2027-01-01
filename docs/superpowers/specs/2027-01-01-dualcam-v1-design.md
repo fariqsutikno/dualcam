@@ -2,6 +2,8 @@
 
 Status: disetujui 2027-01-01, dengan tambahan 50MP dan HP uji Redmi 13C (Android 15). Kebutuhan dan kriteria terima: [PRD](../../PRD.md).
 
+Tahap 2 dan pemakaian CameraX digantikan oleh [spesifikasi tahap 2A](2027-01-01-tahap-2a-kamera.md).
+
 Keputusan di dokumen ini adalah usulan penulis kecuali disebut lain. Pemilik sudah meminta: aplikasi lebih bagus; foto selain video; pengaturan, zoom, grid, galeri, fokus, timer, timestamp, dan flash; library terbuka bila ada; serta berjalan di berbagai merek HP.
 
 ## 1. Kondisi sekarang

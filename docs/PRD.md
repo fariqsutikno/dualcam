@@ -113,6 +113,12 @@ Flash awalnya mati dan pengaturannya memuat peringatan: **jangan arahkan flash k
 | K2 | P1 | Kotak portrait bisa digeser | Posisi kotak di layar sama dengan hasil video dan foto, termasuk saat digeser sambil merekam |
 | K3 | P1 | Tombol volume sebagai tombol rana | Volume atas untuk foto, volume bawah untuk mulai/berhenti rekam **[usulan]** |
 | K4 | P1 | Peringatan HP panas | Peringatan muncul tanpa menghentikan rekaman |
+| K5 | P0 | HP tidur dan berdiri | Kedua hasil tegak di semua posisi; arah terkunci selama merekam |
+| K6 | P0 | Kunci fokus dan cahaya | Tahan di layar; gambar tidak berubah terang saat lampu lokomotif masuk |
+| K7 | P1 | Jeda rekam | Satu pasang video yang menyambung **(tahap 2B)** |
+| K8 | P1 | Rekam mundur | Sekitar 5 detik sebelum REKAM ikut tersimpan, bisa dimatikan **(tahap 2B)** |
+| K9 | P1 | ISO, shutter, white balance, fps, Mode Kereta | Mulai dari Auto; hanya pilihan yang didukung HP yang tampil **(tahap 2B)** |
+| K10 | P2 | Foto beruntun, kunci layar sentuh, garis level, catatan kereta, peredam angin | Setelah 2B |
 
 ### Dukungan HP
 
@@ -126,7 +132,7 @@ Flash awalnya mati dan pengaturannya memuat peringatan: **jangan arahkan flash k
 
 ## 6. Alur utama
 
-1. Buka aplikasi dengan HP landscape. Kamera langsung siap.
+1. Buka aplikasi dengan HP tidur atau berdiri. Kamera langsung siap.
 2. Atur zoom, ketuk untuk fokus, dan geser kotak portrait ke arah datangnya kereta kalau perlu.
 3. Tekan REKAM atau FOTO. Kalau timer aktif, hitung mundur berjalan dulu.
 4. Tekan STOP. Pesan menyebutkan apa saja yang tersimpan.
