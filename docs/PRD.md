@@ -110,7 +110,7 @@ Flash awalnya mati dan pengaturannya memuat peringatan: **jangan arahkan flash k
 | ID | Prioritas | Kebutuhan | Diterima jika |
 |---|---|---|---|
 | K1 | P0 | Durasi rekam dan sisa waktu rekam terlihat | Keduanya tampil dan diperbarui selama merekam |
-| K2 | P1 | Kotak portrait bisa digeser | Posisi kotak di layar sama dengan hasil video dan foto, termasuk saat digeser sambil merekam |
+| K2 | P1 | Kotak landscape dan portrait bisa digeser masing-masing | Posisi kotak di layar sama dengan hasil video dan foto, termasuk saat digeser sambil merekam; ada cara cepat kembali ke tengah **(tahap 2B)** |
 | K3 | P1 | Tombol volume sebagai tombol rana | Volume atas untuk foto, volume bawah untuk mulai/berhenti rekam **[usulan]** |
 | K4 | P1 | Peringatan HP panas | Peringatan muncul tanpa menghentikan rekaman |
 | K5 | P0 | HP tidur dan berdiri | Kedua hasil tegak di semua posisi; arah terkunci selama merekam |
@@ -118,6 +118,8 @@ Flash awalnya mati dan pengaturannya memuat peringatan: **jangan arahkan flash k
 | K7 | P1 | Jeda rekam | Satu pasang video yang menyambung **(tahap 2B)** |
 | K8 | P1 | Rekam mundur | Sekitar 5 detik sebelum REKAM ikut tersimpan, bisa dimatikan **(tahap 2B)** |
 | K9 | P1 | ISO, shutter, white balance, fps, Mode Kereta | Mulai dari Auto; hanya pilihan yang didukung HP yang tampil **(tahap 2B)** |
+| K11 | P1 | Lihat hasil dengan digeser | Ketuk gambar kecil, lalu geser ke foto dan video DualCam lain **(tahap 2B)** |
+| K12 | P1 | Foto cepat saat merekam | Beberapa ketukan berturut-turut semuanya tersimpan; jeda video per foto paling lama 100 ms **(tahap 2B)** |
 | K10 | P2 | Foto beruntun, kunci layar sentuh, garis level, catatan kereta, peredam angin | Setelah 2B |
 
 ### Dukungan HP
