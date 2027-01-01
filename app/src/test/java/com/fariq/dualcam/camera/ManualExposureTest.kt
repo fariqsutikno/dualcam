@@ -64,4 +64,11 @@ class ManualExposureTest {
         assertEquals(ManualExposure(400, SECOND / 60), startingExposure(null, ranges, fps = 30))
         assertEquals(ManualExposure(800, SECOND / 30), startingExposure(ManualExposure(400, SECOND / 15), ranges, fps = 30))
     }
+
+    @Test
+    fun `mode kereta bertahan hanya dengan shutter 1 per 500 atau lebih cepat`() {
+        assertEquals(true, isTrainShutter(ManualExposure(100, SECOND / 500)))
+        assertEquals(true, isTrainShutter(ManualExposure(100, SECOND / 2000)))
+        assertEquals(false, isTrainShutter(ManualExposure(100, SECOND / 400)))
+    }
 }

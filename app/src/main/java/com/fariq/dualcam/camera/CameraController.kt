@@ -156,6 +156,7 @@ class CameraController(
         // Hasil sebelum frame pemicu masih milik pemindaian lama
         var triggerFrame = Long.MAX_VALUE
         var isExposureLocked = false
+        var isExposureLeftAlone = false
     }
 
     private class FlashMetering(val photo: PhotoRequest, val flash: FlashMode) {
@@ -433,7 +434,8 @@ class CameraController(
 
         private fun watchFocusLock(result: CaptureResult) {
             val gesture = focus ?: return
-            if (!gesture.shouldLock || gesture.isExposureLocked || result.frameNumber < gesture.triggerFrame) return
+            if (!gesture.shouldLock || gesture.isExposureLocked || gesture.isExposureLeftAlone) return
+            if (result.frameNumber < gesture.triggerFrame) return
             val state = result.get(CaptureResult.CONTROL_AF_STATE)
             if (state == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED ||
                 state == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED
@@ -445,6 +447,11 @@ class CameraController(
         private fun lockExposure() {
             cameraHandler.removeCallbacks(focusLockTimeout)
             val gesture = focus ?: return
+            // Selama manual tidak ada AE yang dikunci; mengunci belakangan akan membekukan Auto
+            if (settings.manualExposure != null) {
+                gesture.isExposureLeftAlone = true
+                return
+            }
             gesture.isExposureLocked = true
             refreshStream()
         }

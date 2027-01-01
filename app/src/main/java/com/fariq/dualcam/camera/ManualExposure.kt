@@ -27,6 +27,9 @@ data class ManualRanges(val iso: IntRange, val shutterNs: LongRange)
 
 data class LimitedExposure(val exposure: ManualExposure, val isTooDark: Boolean)
 
+/** false berarti gerak kereta tidak lagi beku, jadi bukan Mode Kereta. */
+fun isTrainShutter(exposure: ManualExposure) = exposure.shutterNs <= TRAIN_SHUTTER_NS
+
 /** Shutter tidak boleh lebih lama dari satu frame. */
 fun longestShutterNs(fps: Int) = NANOS_PER_SECOND / fps
 

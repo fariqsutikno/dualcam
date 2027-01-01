@@ -6,6 +6,7 @@ import com.fariq.dualcam.camera.CameraFeatures
 import com.fariq.dualcam.camera.ManualRanges
 import com.fariq.dualcam.camera.TRAIN_SHUTTER_NS
 import com.fariq.dualcam.camera.WhiteBalance
+import com.fariq.dualcam.camera.isTrainShutter
 import com.fariq.dualcam.camera.isoSteps
 import com.fariq.dualcam.camera.limitShutter
 import com.fariq.dualcam.camera.longestShutterNs
@@ -146,10 +147,16 @@ class ManualControls(
             base.copy(shutterNs = shutterSteps(ranges.shutterNs, camera.fps)[index - 1])
         }
         camera.setManualExposure(picked)
+        // Pilihan pengguna tetap dipakai, hanya modenya yang ditinggalkan
+        if (!isTrainShutter(picked)) leaveTrainMode()
     }
 
     private fun returnToAuto() {
         camera.setManualExposure(null)
+        leaveTrainMode()
+    }
+
+    private fun leaveTrainMode() {
         if (!isTrainMode) return
         isTrainMode = false
         onTrainModeChanged(false)
