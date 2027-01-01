@@ -3,54 +3,85 @@ package com.fariq.dualcam.photo
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapRegionDecoder
+import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.media.ExifInterface
 import android.os.Process
 import android.util.Log
+import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
+import com.fariq.dualcam.Stamp
+import com.fariq.dualcam.drawStamp
+import com.fariq.dualcam.fittedLayout
 import com.fariq.dualcam.gl.FramePixels
 import com.fariq.dualcam.storage.savePhoto
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 private const val LOG_TAG = "PhotoSaver"
+private const val IDLE_SAVE_THREADS = 2
 
 data class PhotoReport(val isLandscapeSaved: Boolean, val isPortraitSaved: Boolean)
 
-/** Memotong, memutar, dan menyimpan pasangan foto di workernya sendiri; hasilnya di thread utama. */
+/** Memotong, memutar, dan menyimpan pasangan foto di thread sendiri; hasilnya di thread utama. */
 class PhotoSaver(private val context: Context) {
     fun saveJpeg(
         jpeg: ByteArray,
         sensorOrientation: Int,
         hold: HoldOrientation,
+        position: FramePosition,
         takenAtMs: Long,
+        stamp: Stamp,
         onSaved: (PhotoReport) -> Unit,
-    ) = savePair(takenAtMs, onSaved) { isPortrait ->
+    ) = savePair(takenAtMs, stamp, worker, Process.THREAD_PRIORITY_DEFAULT, onSaved) { isPortrait ->
         val decoder = openDecoder(jpeg)
         try {
             val stored = PixelSize(decoder.width, decoder.height)
             val rotationToNatural = sensorOrientation + readExifRotation(jpeg)
-            decodeUpright(decoder, photoRegion(stored, rotationToNatural, hold, isPortrait))
+            decodeUpright(decoder, photoRegion(stored, rotationToNatural, hold, isPortrait, position))
         } finally {
             decoder.recycle()
         }
     }
 
-    /** Area yang null sudah gagal diambil. */
-    fun saveFrames(landscape: FramePixels?, portrait: FramePixels?, takenAtMs: Long, onSaved: (PhotoReport) -> Unit) =
-        savePair(takenAtMs, onSaved) { isPortrait ->
+    /**
+     * Selama merekam satu thread latar supaya video tidak tersendat; selain itu dua, supaya foto
+     * beruntun cepat tersimpan. Area yang null sudah gagal diambil.
+     */
+    fun saveFrames(
+        landscape: FramePixels?,
+        portrait: FramePixels?,
+        takenAtMs: Long,
+        stamp: Stamp,
+        isRecording: Boolean,
+        onSaved: (PhotoReport) -> Unit,
+    ) {
+        val executor = if (isRecording) worker else idleWorkers
+        val priority = if (isRecording) Process.THREAD_PRIORITY_BACKGROUND else Process.THREAD_PRIORITY_DEFAULT
+        savePair(takenAtMs, stamp, executor, priority, onSaved) { isPortrait ->
             val frame = checkNotNull(if (isPortrait) portrait else landscape) { "Area tidak terambil" }
             Bitmap.createBitmap(frame.size.width, frame.size.height, Bitmap.Config.ARGB_8888).apply {
                 copyPixelsFromBuffer(frame.rgba.apply { rewind() })
             }
         }
+    }
 
-    // Satu per satu supaya hanya satu Bitmap hasil yang hidup; satu gagal, yang lain tetap disimpan
-    private fun savePair(takenAtMs: Long, onSaved: (PhotoReport) -> Unit, createBitmap: (isPortrait: Boolean) -> Bitmap) {
-        worker.execute {
+    // Satu per satu supaya tiap thread hanya punya satu Bitmap hasil; satu gagal, yang lain tetap disimpan
+    private fun savePair(
+        takenAtMs: Long,
+        stamp: Stamp,
+        executor: Executor,
+        threadPriority: Int,
+        onSaved: (PhotoReport) -> Unit,
+        createBitmap: (isPortrait: Boolean) -> Bitmap,
+    ) {
+        executor.execute {
+            Process.setThreadPriority(threadPriority)
             fun save(isPortrait: Boolean) = try {
-                val bitmap = createBitmap(isPortrait)
+                var bitmap = createBitmap(isPortrait)
+                if (!stamp.isEmpty) bitmap = printStamp(bitmap, stamp, takenAtMs)
                 try {
                     savePhoto(context, bitmap, takenAtMs, isPortrait)
                 } finally {
@@ -65,6 +96,20 @@ class PhotoSaver(private val context: Context) {
             val report = PhotoReport(save(isPortrait = false), save(isPortrait = true))
             context.mainExecutor.execute { onSaved(report) }
         }
+    }
+
+    /** @return gambar bertulisan; gambar asalnya kalau tulisan gagal, supaya fotonya tetap tersimpan. */
+    private fun printStamp(photo: Bitmap, stamp: Stamp, takenAtMs: Long): Bitmap = try {
+        // Hasil decode bisa tidak bisa diubah; hanya saat itu disalin
+        val writable = if (photo.isMutable) photo else checkNotNull(photo.copy(Bitmap.Config.ARGB_8888, true))
+        val lines = stamp.lines(takenAtMs)
+        val layout = fittedLayout(lines, PixelSize(writable.width, writable.height))
+        Canvas(writable).drawStamp(lines, stamp.corner, layout)
+        if (writable !== photo) photo.recycle()
+        writable
+    } catch (e: Throwable) {
+        Log.e(LOG_TAG, "Tanggal atau watermark tidak bisa dicetak ke foto", e)
+        photo
     }
 
     // Pengganti newInstance tanpa isShareable baru ada di Android 12
@@ -95,12 +140,7 @@ class PhotoSaver(private val context: Context) {
 
     private companion object {
         // Seumur aplikasi: foto milik activity lama tetap selesai disimpan
-        // Prioritas latar supaya encode foto tidak merebut CPU dari rekaman
-        val worker = Executors.newSingleThreadExecutor { task ->
-            Thread {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-                task.run()
-            }
-        }
+        val worker = Executors.newSingleThreadExecutor()
+        val idleWorkers = Executors.newFixedThreadPool(IDLE_SAVE_THREADS)
     }
 }

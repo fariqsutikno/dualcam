@@ -1,18 +1,16 @@
 package com.fariq.dualcam.record
 
-import android.media.MediaCodec
 import android.media.MediaFormat
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.util.MediaFormatUtil
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.muxer.BufferInfo
 import androidx.media3.muxer.Mp4Muxer
-import androidx.media3.muxer.MuxerUtil
 import androidx.media3.muxer.SeekableMuxerOutput
 import com.fariq.dualcam.storage.VideoFile
 import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.ByteBuffer
 
 enum class Track { VIDEO, AUDIO }
 
@@ -25,41 +23,29 @@ private const val MAX_QUEUED_SAMPLES = 150
  * Dipanggil dari beberapa thread; muxer hanya disentuh di thread [queue].
  */
 @OptIn(UnstableApi::class)
-class Mp4Writer(private val file: VideoFile) {
-    private class Sample(val track: Track, val data: ByteBuffer, val info: BufferInfo)
-
+class Mp4Writer(private val file: VideoFile) : SampleSink<MediaFormat> {
     private val queue = WriteQueue(MAX_QUEUED_SAMPLES)
-    // Batching mengecilkan indeks; muxer tidak perlu menyalin karena write() sudah menyalin
+    // Batching mengecilkan indeks; muxer tidak perlu menyalin karena tiap sample sudah salinan
     private val muxer = Mp4Muxer.Builder(
         SeekableMuxerOutput.of(FileOutputStream(file.descriptor.fileDescriptor)),
     ).setSampleBatchingEnabled(true).setSampleCopyingEnabled(false).build()
     private val trackIds = mutableMapOf<Track, Int>()
-    private val heldSamples = mutableListOf<Sample>()
+    private val heldSamples = mutableListOf<EncodedSample>()
     private var startTimeUs: Long? = null
     private var videoSamples = 0
     // Tanpa lock: ditandai juga dari thread render, yang tidak boleh menunggu penulisan
     @Volatile private var isBroken = false
 
-    /** Versi ini gagal di suatu tempat, jadi filenya tidak utuh. */
-    fun markBroken() {
+    override fun markBroken() {
         isBroken = true
     }
 
-    fun addTrack(track: Track, format: MediaFormat) = queue.post {
+    override fun addTrack(track: Track, format: MediaFormat) = queue.post {
         markingBroken { trackIds[track] = muxer.addTrack(MediaFormatUtil.createFormatFromMediaFormat(format)) }
     }
 
-    /** Menyalin [data] lalu langsung kembali, supaya buffer codec bisa segera dilepas. */
-    fun write(track: Track, data: ByteBuffer, info: MediaCodec.BufferInfo) {
-        if (info.size == 0) return
-        // Salinan posisi: satu buffer audio dipakai dua penulis
-        val source = data.duplicate()
-        source.limit(info.offset + info.size).position(info.offset)
-        val copy = ByteBuffer.allocate(info.size).put(source)
-        copy.flip()
-        val sample = Sample(track, copy, MuxerUtil.getMuxerBufferInfoFromMediaCodecBufferInfo(info))
-        queue.post { markingBroken { holdOrWrite(sample) } }
-    }
+    // Satu antrean untuk berapa pun sample, supaya menyerahkan isi penampung tidak menahan pemanggil
+    override fun write(samples: List<EncodedSample>) = queue.post { markingBroken { samples.forEach(::holdOrWrite) } }
 
     private inline fun markingBroken(writeToFile: () -> Unit) {
         try {
@@ -71,8 +57,8 @@ class Mp4Writer(private val file: VideoFile) {
         }
     }
 
-    private fun holdOrWrite(sample: Sample) {
-        if (startTimeUs != null) return writeFromStart(sample.track, sample.data, sample.info)
+    private fun holdOrWrite(sample: EncodedSample) {
+        if (startTimeUs != null) return writeFromStart(sample)
 
         // Simpan dulu supaya keyframe pertama tidak hilang
         heldSamples += sample
@@ -81,15 +67,18 @@ class Mp4Writer(private val file: VideoFile) {
     }
 
     private fun writeHeldSamples() {
-        startTimeUs = heldSamples.minOfOrNull { it.info.presentationTimeUs } ?: return
-        heldSamples.forEach { writeFromStart(it.track, it.data, it.info) }
+        startTimeUs = heldSamples.minOfOrNull { it.timeUs } ?: return
+        heldSamples.forEach(::writeFromStart)
         heldSamples.clear()
     }
 
-    private fun writeFromStart(track: Track, data: ByteBuffer, info: BufferInfo) {
-        val timeUs = (info.presentationTimeUs - checkNotNull(startTimeUs)).coerceAtLeast(0)
-        muxer.writeSampleData(trackIds.getValue(track), data, BufferInfo(timeUs, info.size, info.flags))
-        if (track == Track.VIDEO) videoSamples++
+    private fun writeFromStart(sample: EncodedSample) {
+        val timeUs = (sample.timeUs - checkNotNull(startTimeUs)).coerceAtLeast(0)
+        val flags = if (sample.isKeyFrame) C.BUFFER_FLAG_KEY_FRAME else 0
+        // Salinan posisi: sample suara yang sama dipakai dua penulis
+        val data = sample.data.duplicate()
+        muxer.writeSampleData(trackIds.getValue(sample.track), data, BufferInfo(timeUs, data.remaining(), flags))
+        if (sample.track == Track.VIDEO) videoSamples++
     }
 
     fun close(): SaveOutcome = queue.closeWith {

@@ -10,4 +10,11 @@ class ExposureTextTest {
         assertEquals("0,0", formatExposure(0, 1f / 3))
         assertEquals("+2,0", formatExposure(4, 0.5f))
     }
+
+    @Test
+    fun `shutter ditulis sebagai pecahan dan ISO dengan namanya`() {
+        assertEquals("1/500", formatShutter(2_000_000L))
+        assertEquals("1/30", formatShutter(33_333_333L))
+        assertEquals("ISO 800", formatIso(800))
+    }
 }

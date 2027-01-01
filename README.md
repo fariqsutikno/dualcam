@@ -9,7 +9,7 @@ Video:
 Foto:
 - `KA_..._landscape.jpg` dan `KA_..._portrait.jpg`, potongan dari gambar yang sama
 
-Video 30 fps, pakai suara, tersimpan di `Movies/DualCam`. Foto tersimpan di `Pictures/DualCam`.
+Video sampai 30 fps (bisa dikunci ke 24, 25, 30, atau 60 kalau HP mendukung), pakai suara, tersimpan di `Movies/DualCam`. Foto tersimpan di `Pictures/DualCam`.
 
 ## Install
 
@@ -21,15 +21,28 @@ Kalau memakai versi lama (sebelum kunci rilis tetap), uninstall dulu satu kali. 
 
 ## Cara pakai
 
-Pegang HP tidur (landscape) atau berdiri (portrait). Ikon dan tulisan ikut berputar mengikuti cara HP dipegang. Kotak panduan menunjukkan dua area video di tengah, jadi jaga objek utama di dalam keduanya. Tekan **REKAM**, lalu **STOP**. Selama merekam, layar menampilkan durasi dan perkiraan sisa waktu dari ruang penyimpanan.
+Pegang HP tidur (landscape) atau berdiri (portrait). Ikon dan tulisan ikut berputar mengikuti cara HP dipegang. Kotak panduan menunjukkan dua area video, jadi jaga objek utama di dalam keduanya. Pilih mode **FOTO** atau **VIDEO**: tombol besar di tengah mengikuti mode, tombol kecil di kanan untuk yang satunya. Selama merekam, tombol besar selalu menjadi **STOP**.
 
+Ikon di kanan atas menunjukkan memori dan baterai. Kalau sisa waktu rekam di bawah 30 menit, atau baterai tinggal 15% dan tidak dicas, muncul peringatan merah.
+
+- **Geser kotak:** geser satu jari untuk memindahkan area landscape atau portrait, juga saat merekam. Tombol Tengahkan ada di **Atur**.
+- **Jeda:** tombol di tempat gambar kecil selama merekam. Hasilnya tetap satu pasang video yang menyambung.
+- **Mikrofon** terbuka selama mode VIDEO tampil supaya awal rekaman tidak patah. Suaranya dibuang sampai REKAM ditekan.
+- **Rekam mundur** (Pengaturan): kalau dinyalakan, video dimulai sekitar 4-5 detik sebelum REKAM ditekan. Awalnya mati karena menambah pemakaian baterai.
+- **ISO, shutter, white balance, dan Mode Kereta** (shutter 1/500, turun sampai 1/250 kalau gelap, fokus ditahan): dari Atur, mengikuti kemampuan HP.
+- **FPS** (Pengaturan): Auto boleh turun sampai 15 fps di tempat gelap supaya gambar lebih terang. Pilih angka kalau ingin laju tetap.
+- **Tanggal dan watermark** (Pengaturan): mencetak tanggal dan jam, atau teks buatan sendiri, di foto dan video. Pojok watermark bisa dipilih dan tanggal ikut ke pojok itu. Awalnya mati.
+- **Kualitas Hemat** (Pengaturan): memakai sumber 1080p supaya file lebih kecil. Video portrait menjadi 608x1080 (atau landscape 1080x608 kalau HP berdiri).
+- **Tombol volume:** atas untuk foto, bawah untuk mulai atau berhenti merekam.
+- **HP panas:** muncul keterangan kalau HP kepanasan; rekaman tidak dihentikan.
+- **Foto beruntun:** tahan tombol foto, paling banyak 20 pasang. Diambil dari frame video, jadi lebih kecil daripada foto biasa.
 - **Foto:** kalau tidak sedang merekam, foto diambil dari sensor penuh. Kalau sedang merekam, foto diambil dari frame video yang sedang berjalan.
 - **Zoom:** cubit layar, atau pakai tombol 1x, 2, 5, 10 sesuai batas HP.
 - **Fokus:** ketuk layar untuk fokus dan ukur cahaya di titik itu, kembali otomatis setelah 5 detik. Tahan untuk mengunci fokus dan cahaya sampai diketuk lagi.
-- **EV:** kecerahan diatur dari panel Atur. Kembali ke 0 saat aplikasi dibuka ulang.
+- **EV:** kecerahan diatur dari Atur. Kembali ke 0 saat aplikasi dibuka ulang.
 - **Flash:** mati, otomatis, atau nyala. Saat merekam, tombolnya menjadi lampu. Selalu mati saat aplikasi dibuka. Peringatan untuk tidak mengarahkan flash ke kereta atau masinis muncul saat pertama kali dinyalakan.
-- **Grid** 3x3 dan **timer** (mati, 3, atau 10 detik) untuk foto dan rekaman. Grid dan timer tersimpan.
-- **Pratinjau terakhir:** gambar kecil hasil terakhir dari DualCam. Ketuk untuk membuka hasil itu di galeri.
+- **Garis bantu** 3x3 dan **timer** (mati, 3, atau 10 detik) untuk foto dan rekaman. Mode, timer, dan isi Pengaturan tersimpan.
+- **Pratinjau terakhir:** gambar kecil hasil terakhir dari DualCam. Ketuk untuk membukanya, lalu geser ke hasil lain atau pilih dari deretan di bawah. Pasangan landscape dan portrait ada di satu halaman; dari sana bisa dibagikan atau dibuka di galeri.
 - Zoom, EV, flash, fokus, dan kunci hanya muncul kalau HP mendukungnya.
 
 - **Aplikasi mati di tengah rekaman** (baterai habis, dimatikan sistem): buka lagi DualCam, kedua video dipulihkan otomatis ke galeri tanpa beberapa detik terakhir.
@@ -47,14 +60,15 @@ Kamera memakai Camera2 langsung. CameraX sudah dihapus.
 | --- | --- |
 | `MainActivity.kt` | Izin, tombol, dan penghubung semua bagian |
 | `Config.kt` | Ukuran video, bitrate, fps, batas waktu foto |
-| `Framing.kt` | Area video di tengah sumber kamera, dan ukuran video |
+| `Framing.kt` | Area video di sumber kamera beserta geserannya, dan ukuran video |
 | `HoldOrientation.kt` | Arah HP dipegang (empat posisi) |
-| `camera/` | Camera2: buka kamera, pilih ukuran, kemampuan HP, zoom, fokus, flash, EV, laporan Cek HP |
+| `camera/` | Camera2: buka kamera, pilih ukuran, kemampuan HP, zoom, fokus, flash, EV, kontrol manual, laporan Cek HP |
 | `photo/` | Potong dua area foto, putar tegak, simpan JPEG |
 | `gl/` | Gambar satu frame ke layar dan dua encoder, termasuk crop |
-| `record/` | Urutan mulai/berhenti, encode video dan audio, tulis MP4 |
-| `settings/` | Grid dan timer yang tersimpan |
+| `record/` | Urutan mulai/jeda/berhenti, rekam mundur, encode video dan audio, tulis MP4 |
+| `settings/` | Setelan yang tersimpan |
 | `storage/` | Simpan ke galeri, pulihkan rekaman yang terputus, sisa ruang, pratinjau terakhir |
+| `viewer/` | Penampil foto dan video hasil |
 | `ui/` | Preview, garis bantu, tombol, ikon yang berputar, sentuhan di preview |
 
 ## Build
@@ -79,4 +93,4 @@ Baru satu HP yang diuji. Hasil di HP lain belum diketahui.
 
 ## Belum ada
 
-Mode 50MP (menunggu HP uji yang mendukung). Timestamp di gambar: waktu hanya tersimpan di EXIF. Urutannya ada di [PRD](docs/PRD.md).
+Mode 50MP (menunggu HP uji yang mendukung). Urutannya ada di [PRD](docs/PRD.md).

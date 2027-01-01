@@ -1,60 +1,97 @@
 package com.fariq.dualcam.ui
 
 import android.content.Context
-import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
-import android.view.Gravity
-import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import com.fariq.dualcam.R
+import com.fariq.dualcam.camera.WhiteBalance
 
-private const val VALUE_TEXT_SP = 16f
-private const val LINK_TEXT_SP = 13f
-private const val CORNER_DP = 24
-// Cukup tinggi untuk tulisan yang diputar 90 derajat
-private const val TEXT_ROW_DP = 72
-private const val TEXT_CELL_DP = 96
+/** Hal yang bisa diatur lewat penggaris atau deretan pilihan di bawahnya. */
+enum class Adjustment(val labelRes: Int) {
+    EV(R.string.adjust_ev),
+    ISO(R.string.adjust_iso),
+    SHUTTER(R.string.adjust_shutter),
+    WHITE_BALANCE(R.string.adjust_white_balance),
+}
 
-/** Strip "Atur": nilai EV, tautan Cek HP, dan penggaris. */
+val WHITE_BALANCE_LABELS = mapOf(
+    WhiteBalance.AUTO to R.string.value_auto,
+    WhiteBalance.SUNNY to R.string.white_balance_sunny,
+    WhiteBalance.CLOUDY to R.string.white_balance_cloudy,
+    WhiteBalance.SHADE to R.string.white_balance_shade,
+    WhiteBalance.INCANDESCENT to R.string.white_balance_incandescent,
+    WhiteBalance.FLUORESCENT to R.string.white_balance_fluorescent,
+)
+
+/** Isi lembar "Atur": hanya yang mengubah gambar. */
 class ExposurePanel(context: Context) : LinearLayout(context) {
-    val ruler = ExposureRuler(context)
-    val reportButton = context.boldText(LINK_TEXT_SP).apply {
-        setText(R.string.check_device)
+    private val title = context.sheetTitle().apply {
         setTextColor(ACCENT_COLOR)
-        isClickable = true
-        isFocusable = true
-    }
-    val exposureValue = context.boldText(VALUE_TEXT_SP).apply {
-        setTextColor(ACCENT_COLOR)
-        // Pembaca layar sudah mendapat nilainya dari penggaris
+        // Pembaca layar sudah mendapat nilainya dari penggaris atau pilihannya
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    val autoButton = context.linkRow(R.string.value_auto).apply {
+        setTextColor(ACCENT_COLOR)
+        minWidth = dp(TOUCH_TARGET_DP)
+    }
+    val adjustments = Segments(context, Adjustment.entries, { context.getString(it.labelRes) })
+    val whiteBalances =
+        Segments(context, WhiteBalance.entries, { context.getString(WHITE_BALANCE_LABELS.getValue(it)) })
+    val ruler = StepRuler(context)
+    val trainSwitch = context.switchRow(R.string.train_mode, R.string.train_mode_hint)
+    val centerRow = context.linkRow(R.string.center_frames)
+    private val header = LinearLayout(context).apply {
+        addView(title, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+        addView(autoButton)
+    }
+    private val whiteBalanceScroll = HorizontalScrollView(context).apply {
+        isFillViewport = true
+        isHorizontalScrollBarEnabled = false
+        addView(whiteBalances)
     }
 
     init {
         orientation = VERTICAL
-        background = GradientDrawable().apply {
-            setColor(PANEL_COLOR)
-            cornerRadius = dp(CORNER_DP).toFloat()
-        }
-        // Ketukan di sela kontrol tidak boleh tembus ke fokus preview
-        isClickable = true
-        val row = LinearLayout(context).apply { gravity = Gravity.CENTER }
-        for (view in listOf(exposureValue, reportButton)) {
-            row.addView(FrameLayout(context).apply {
-                addView(view, FrameLayout.LayoutParams(dp(TEXT_CELL_DP), dp(TOUCH_TARGET_DP), Gravity.CENTER))
-            }, LayoutParams(0, dp(TEXT_ROW_DP), 1f))
-        }
-        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(ruler, LayoutParams(LayoutParams.MATCH_PARENT, dp(TOUCH_TARGET_DP)))
+        adjustments.buttons.getValue(Adjustment.WHITE_BALANCE).contentDescription =
+            context.getString(R.string.white_balance)
+        for (view in listOf(header, adjustments, whiteBalanceScroll)) addView(view, MATCH_WIDTH, WRAP)
+        addView(ruler, MATCH_WIDTH, context.dp(TOUCH_TARGET_DP))
+        addView(trainSwitch, MATCH_WIDTH, WRAP)
+        addView(centerRow, MATCH_WIDTH, WRAP)
     }
 
-    fun showExposureStep() {
-        exposureValue.text = context.getString(R.string.exposure_value, formatExposure(ruler.step, ruler.stepEv))
+    /** [chosen] null berarti HP tidak menawarkan satu pengaturan pun. */
+    fun showAdjustments(offered: List<Adjustment>, chosen: Adjustment?) {
+        val visibility = if (chosen == null) GONE else VISIBLE
+        header.visibility = visibility
+        adjustments.visibility = visibility
+        adjustments.show(chosen, offered)
+        if (chosen == null) ruler.visibility = GONE
     }
 
-    fun showHasExposure(hasExposure: Boolean) {
-        val visibility = if (hasExposure) VISIBLE else GONE
-        ruler.visibility = visibility
-        (exposureValue.parent as FrameLayout).visibility = visibility
+    /** [chosen] null menyembunyikan deretannya. */
+    fun showWhiteBalances(offered: List<WhiteBalance>, chosen: WhiteBalance?) {
+        whiteBalanceScroll.visibility = if (chosen == null) GONE else VISIBLE
+        whiteBalances.show(chosen, offered)
+    }
+
+    fun showValue(text: String, hasRuler: Boolean) {
+        title.text = text
+        ruler.visibility = if (hasRuler) VISIBLE else GONE
+    }
+
+    /** null berarti HP tidak menawarkan Mode Kereta. */
+    fun showTrainMode(isOn: Boolean?) {
+        trainSwitch.visibility = if (isOn == null) GONE else VISIBLE
+        trainSwitch.isChecked = isOn == true
+    }
+
+    fun showCanCenter(canCenter: Boolean) {
+        centerRow.visibility = if (canCenter) VISIBLE else GONE
+    }
+
+    private companion object {
+        const val MATCH_WIDTH = LayoutParams.MATCH_PARENT
+        const val WRAP = LayoutParams.WRAP_CONTENT
     }
 }

@@ -19,7 +19,6 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import android.util.Range
 import android.view.Surface
 import com.fariq.dualcam.Config
 import com.fariq.dualcam.PixelSize
@@ -44,6 +43,7 @@ class CameraController(
     private val onError: (String) -> Unit,
     private val onReadyChanged: (isReady: Boolean) -> Unit,
     private val onFeatures: (CameraFeatures) -> Unit,
+    private val onFpsRejected: () -> Unit,
 ) {
     private val cameraManager = context.getSystemService(CameraManager::class.java)
     private val cameraHandler = Handler(cameraThread.looper)
@@ -59,6 +59,17 @@ class CameraController(
             settings = settings.copy(flashMode = mode)
         }
 
+    val fps: FpsChoice get() = settings.fps
+    private var isEconomyOn = false
+    val manualExposure: ManualExposure? get() = settings.manualExposure
+    val whiteBalance: WhiteBalance get() = settings.whiteBalance
+
+    /** Nilai terakhir dari frame pratinjau; null kalau HP tidak melaporkannya. */
+    @Volatile var measuredExposure: ManualExposure? = null
+        private set
+    @Volatile var measuredFocusDistance: Float? = null
+        private set
+
     /** false juga saat kamera belum siap. */
     var canTakeFullPhoto = false
         private set
@@ -71,7 +82,7 @@ class CameraController(
     fun start(pipeline: RenderPipeline) {
         if (current?.pipeline === pipeline) return
         stop()
-        val connection = Connection(pipeline).also { current = it }
+        val connection = Connection(pipeline, isEconomyOn).also { current = it }
         cameraHandler.post(connection::open)
     }
 
@@ -85,6 +96,15 @@ class CameraController(
         onReadyChanged(false)
     }
 
+    /** Ukuran sumber hanya bisa diganti dengan menutup lalu membuka kamera lagi. */
+    fun setEconomy(isOn: Boolean) {
+        if (isOn == isEconomyOn) return
+        isEconomyOn = isOn
+        val pipeline = current?.pipeline ?: return
+        stop()
+        start(pipeline)
+    }
+
     /** Tepat satu dari kedua callback dipanggil, di thread utama. */
     fun takePhoto(onJpeg: (ByteArray) -> Unit, onFailure: (Throwable) -> Unit) {
         val connection = current ?: return onFailure(IllegalStateException("Kamera belum siap"))
@@ -96,6 +116,16 @@ class CameraController(
     fun setExposureStep(step: Int) = changeSettings(settings.copy(exposureStep = step))
 
     fun setTorch(isOn: Boolean) = changeSettings(settings.copy(isTorchOn = isOn))
+
+    fun setFps(fps: FpsChoice) = changeSettings(settings.copy(fps = fps))
+
+    /** null mengembalikan pencahayaan otomatis. */
+    fun setManualExposure(exposure: ManualExposure?) = changeSettings(settings.copy(manualExposure = exposure))
+
+    fun setWhiteBalance(whiteBalance: WhiteBalance) = changeSettings(settings.copy(whiteBalance = whiteBalance))
+
+    /** null melepas fokus ke otomatis. */
+    fun holdFocusDistance(distance: Float?) = changeSettings(settings.copy(heldFocusDistance = distance))
 
     /** [x] dan [y] 0..1 di preview. Kembali otomatis setelah beberapa detik. */
     fun focusAt(x: Float, y: Float) = postFocus(ViewPoint(x, y), shouldLock = false)
@@ -126,6 +156,7 @@ class CameraController(
         // Hasil sebelum frame pemicu masih milik pemindaian lama
         var triggerFrame = Long.MAX_VALUE
         var isExposureLocked = false
+        var isExposureLeftAlone = false
     }
 
     private class FlashMetering(val photo: PhotoRequest, val flash: FlashMode) {
@@ -136,14 +167,17 @@ class CameraController(
     private class PhotoRequest(val onJpeg: (ByteArray) -> Unit, val onFailure: (Throwable) -> Unit)
 
     /** Satu kali buka kamera, dari openCamera sampai onClosed. */
-    private inner class Connection(val pipeline: RenderPipeline) : CameraDevice.StateCallback() {
+    private inner class Connection(
+        val pipeline: RenderPipeline,
+        private val isEconomy: Boolean,
+    ) : CameraDevice.StateCallback() {
         private var device: CameraDevice? = null
         private var isClosing = false
         // Termasuk milik kombinasi yang ditolak; semua baru dilepas setelah kamera tertutup
         private val inputs = mutableListOf<Surface>()
         private val photoReaders = mutableListOf<ImageReader>()
         private var candidates: Iterator<SessionSizes> = emptyList<SessionSizes>().iterator()
-        private var frameRate: Range<Int>? = null
+        private var streamDurations = emptyMap<PixelSize, Long>()
         private var limits: CameraLimits? = null
         private var streamInput: Surface? = null
         private var streamSize = PixelSize(0, 0)
@@ -217,10 +251,8 @@ class CameraController(
             val jpegSizes = listOf(
                 map.getOutputSizes(ImageFormat.JPEG), map.getHighResolutionOutputSizes(ImageFormat.JPEG),
             ).flatMap { it.orEmpty().toList() }.map { PixelSize(it.width, it.height) }
-            candidates = rankSessions(streams, jpegSizes).iterator()
-            frameRate = Range(Config.FPS, Config.FPS).takeIf {
-                it in characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
-            }
+            candidates = rankSessions(streams, jpegSizes, isEconomy).iterator()
+            streamDurations = streams.associate { it.size to it.minFrameDurationNs }
             limits = CameraLimits(characteristics)
         }
 
@@ -276,7 +308,8 @@ class CameraController(
                 onMain {
                     canTakeFullPhoto = reader != null
                     sensorOrientation = limits.sensorOrientation
-                    onFeatures(limits.features)
+                    val frameRates = selectableFps(limits.fixedFrameRates, streamDurations[stream] ?: 0)
+                    onFeatures(limits.features.copy(frameRates = frameRates))
                     onReadyChanged(true)
                 }
             }
@@ -285,13 +318,16 @@ class CameraController(
         }
 
         // Satu-satunya penyusun request, supaya zoom, EV, fokus, kunci, dan lampu tidak saling menimpa
-        private fun buildRequest(template: Int, target: Surface): CaptureRequest.Builder {
+        private fun buildRequest(
+            template: Int,
+            target: Surface,
+            shot: ShotSettings = settings,
+        ): CaptureRequest.Builder {
             val request = checkNotNull(device).createCaptureRequest(template)
             request.addTarget(target)
-            frameRate?.let { request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
             checkNotNull(limits).applyTo(
                 request,
-                settings,
+                shot,
                 streamSize,
                 focus?.point,
                 focus?.isExposureLocked == true,
@@ -300,11 +336,24 @@ class CameraController(
             return request
         }
 
-        private fun buildStreamRequest() = buildRequest(CameraDevice.TEMPLATE_RECORD, checkNotNull(streamInput))
-            .also { checkNotNull(limits).favorFrameRate(it) }
+        private fun buildStreamRequest(shot: ShotSettings = settings) =
+            buildRequest(CameraDevice.TEMPLATE_RECORD, checkNotNull(streamInput), shot)
+                .also { checkNotNull(limits).favorFrameRate(it) }
 
         private fun startStream() {
-            checkNotNull(session).setRepeatingRequest(buildStreamRequest().build(), watchStream, cameraHandler)
+            try {
+                repeatStream(settings)
+            } catch (e: IllegalArgumentException) {
+                val safest = FpsChoice(Config.DEFAULT_FPS)
+                if (settings.fps == safest) throw e
+                Log.w(LOG_TAG, "Kamera menolak ${settings.fps}", e)
+                repeatStream(settings.copy(fps = safest))
+                onMain(onFpsRejected)
+            }
+        }
+
+        private fun repeatStream(shot: ShotSettings) {
+            checkNotNull(session).setRepeatingRequest(buildStreamRequest(shot).build(), watchStream, cameraHandler)
         }
 
         // Perubahan kontrol yang ditolak tidak boleh menghentikan rekaman; kamera yang benar-benar
@@ -338,9 +387,17 @@ class CameraController(
                 request: CaptureRequest,
                 result: TotalCaptureResult,
             ) {
+                keepMeasured(result)
                 watchFocusLock(result)
                 watchFlashMetering(result)
             }
+        }
+
+        private fun keepMeasured(result: CaptureResult) {
+            val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
+            val shutterNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+            if (iso != null && shutterNs != null) measuredExposure = ManualExposure(iso, shutterNs)
+            result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { measuredFocusDistance = it }
         }
 
         fun startFocus(point: ViewPoint, shouldLock: Boolean) {
@@ -362,7 +419,8 @@ class CameraController(
             }
             if (shouldLock) {
                 cameraHandler.postDelayed(focusLockTimeout, FOCUS_LOCK_TIMEOUT_MS)
-            } else {
+            } else if (settings.heldFocusDistance == null) {
+                // Selama fokus ditahan, hasil ketukan juga bertahan dan tidak kembali ke jarak lama
                 cameraHandler.postDelayed(focusReturn, FOCUS_RETURN_DELAY_MS)
             }
         }
@@ -377,7 +435,8 @@ class CameraController(
 
         private fun watchFocusLock(result: CaptureResult) {
             val gesture = focus ?: return
-            if (!gesture.shouldLock || gesture.isExposureLocked || result.frameNumber < gesture.triggerFrame) return
+            if (!gesture.shouldLock || gesture.isExposureLocked || gesture.isExposureLeftAlone) return
+            if (result.frameNumber < gesture.triggerFrame) return
             val state = result.get(CaptureResult.CONTROL_AF_STATE)
             if (state == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED ||
                 state == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED
@@ -389,6 +448,11 @@ class CameraController(
         private fun lockExposure() {
             cameraHandler.removeCallbacks(focusLockTimeout)
             val gesture = focus ?: return
+            // Selama manual tidak ada AE yang dikunci; mengunci belakangan akan membekukan Auto
+            if (settings.manualExposure != null) {
+                gesture.isExposureLeftAlone = true
+                return
+            }
             gesture.isExposureLocked = true
             refreshStream()
         }
@@ -397,8 +461,9 @@ class CameraController(
         fun capturePhoto(photo: PhotoRequest) {
             if (pendingPhoto != null) return deliver(photo, null, IllegalStateException("Foto lain belum selesai"))
             pendingPhoto = photo
+            // Pengukuran flash butuh pencahayaan otomatis
             val flash = settings.flashMode.takeIf {
-                limits?.features?.hasFlash == true && !settings.isTorchOn
+                limits?.features?.hasFlash == true && !settings.isTorchOn && settings.manualExposure == null
             } ?: FlashMode.OFF
             val meteringMs = if (flash == FlashMode.OFF) 0 else FLASH_METERING_TIMEOUT_MS
             cameraHandler.postDelayed(photoTimeout, Config.PHOTO_TIMEOUT_MS + meteringMs)

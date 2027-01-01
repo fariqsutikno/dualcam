@@ -51,4 +51,27 @@ class CaptureSizeTest {
             rankSessions(fast(sharp, fullHd), listOf(jpeg)),
         )
     }
+
+    @Test
+    fun `fps yang ditawarkan harus rentang tetap dan sanggup dijalankan ukuran sumber`() {
+        assertEquals(listOf(24, 30), selectableFps(listOf(15, 24, 30, 60), FAST_NS))
+        assertEquals(listOf(30, 60), selectableFps(listOf(30, 60), 16_666_666L))
+        assertEquals(listOf(30, 60), selectableFps(listOf(30, 60), 0L))
+        // 30 selalu ada, walau HP tidak melaporkannya
+        assertEquals(listOf(30), selectableFps(emptyList(), FAST_NS))
+    }
+
+    @Test
+    fun `hemat mulai dari 1080p lalu satu di bawahnya`() {
+        assertEquals(listOf(fullHd, hd), rankStreamSizes(fast(uhd, sharp, fullHd, hd, vga), isEconomy = true))
+        assertEquals(listOf(hd), rankStreamSizes(fast(sharp, hd), isEconomy = true))
+        assertEquals(
+            listOf(SessionSizes(fullHd, null), SessionSizes(hd, null)),
+            rankSessions(fast(sharp, fullHd, hd), emptyList(), isEconomy = true),
+        )
+    }
+
+    @Test
+    fun `hemat tanpa 1080p maupun yang lebih kecil memakai urutan otomatis`() =
+        assertEquals(listOf(sharp, uhd), rankStreamSizes(fast(uhd, sharp), isEconomy = true))
 }

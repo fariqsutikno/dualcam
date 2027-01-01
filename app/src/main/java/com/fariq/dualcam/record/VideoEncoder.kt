@@ -2,17 +2,40 @@ package com.fariq.dualcam.record
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.view.Surface
 import com.fariq.dualcam.Config
+import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
+import com.fariq.dualcam.videoSize
 import kotlin.concurrent.thread
+
+/** Dari [choices], fps yang sanggup dipakai kedua video di semua cara HP dipegang. */
+fun encodableFps(source: PixelSize, choices: List<Int>): List<Int> {
+    // Urutan yang sama dengan pilihan createEncoderByType
+    val video = MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos
+        .firstOrNull { it.isEncoder && MediaFormat.MIMETYPE_VIDEO_AVC in it.supportedTypes }
+        ?.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_AVC)?.videoCapabilities
+    fun canEncode(size: PixelSize, fps: Int) =
+        video?.areSizeAndRateSupported(size.width, size.height, fps.toDouble()) == true
+    return choices.filter { fps ->
+        // Bawaan tetap jalan seperti sebelum ada pilihan, apa pun kata laporan encoder
+        fps == Config.DEFAULT_FPS || HoldOrientation.entries.all { hold ->
+            listOf(false, true).all { isPortrait ->
+                val wanted = videoSize(source, isPortrait, hold, fps)
+                canEncode(wanted.pixels, fps) || wanted.fallback?.let { canEncode(it.pixels, fps) } == true
+            }
+        }
+    }
+}
 
 /** Encoder H.264 yang menerima gambar lewat Surface. */
 class VideoEncoder(
     val size: PixelSize,
     bitrate: Int,
-    private val writer: Mp4Writer,
+    fps: Int,
+    private val sink: SampleSink<MediaFormat>,
     private val onFailure: (Throwable) -> Unit,
 ) {
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -24,7 +47,7 @@ class VideoEncoder(
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, Config.FPS)
+            setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
         }
         try {
@@ -45,12 +68,12 @@ class VideoEncoder(
                 try {
                     isDone = codec.drain(
                         DRAIN_TIMEOUT_US,
-                        { format -> reportingFailure { writer.addTrack(Track.VIDEO, format) } },
-                        { data, info -> reportingFailure { writer.write(Track.VIDEO, data, info) } },
+                        { format -> reportingFailure { sink.addTrack(Track.VIDEO, format) } },
+                        { data, info -> reportingFailure { sink.write(copySample(Track.VIDEO, data, info)) } },
                     )
                 } catch (e: Exception) {
                     // Codec-nya sendiri rusak; tidak ada lagi yang bisa dikuras
-                    writer.markBroken()
+                    sink.markBroken()
                     onFailure(e)
                     break
                 }

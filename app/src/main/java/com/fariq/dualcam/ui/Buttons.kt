@@ -27,7 +27,7 @@ private fun View.makeButton() {
 
 /** Tombol bulat 48 dp berikon; [badge] tulisan kecil di pojoknya. */
 class RoundButton(context: Context, iconRes: Int) : View(context) {
-    private val icon = checkNotNull(context.getDrawable(iconRes)).mutate()
+    private var icon = loadIcon(iconRes)
     private val circle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CONTROL_COLOR }
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, BADGE_TEXT_SP, resources.displayMetrics)
@@ -49,6 +49,13 @@ class RoundButton(context: Context, iconRes: Int) : View(context) {
     init {
         makeButton()
     }
+
+    fun showIcon(iconRes: Int) {
+        icon = loadIcon(iconRes)
+        invalidate()
+    }
+
+    private fun loadIcon(iconRes: Int) = checkNotNull(context.getDrawable(iconRes)).mutate()
 
     override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
 
@@ -79,9 +86,16 @@ class ShutterButton(context: Context, private val isRecord: Boolean) : View(cont
             field = value
             invalidate()
         }
+    var onReleased: () -> Unit = {}
 
     init {
         makeButton()
+    }
+
+    // Satu tempat untuk jari diangkat, digeser keluar, sentuhan dibatalkan, dan tombol dimatikan
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        if (!pressed) onReleased()
     }
 
     override fun setEnabled(enabled: Boolean) {

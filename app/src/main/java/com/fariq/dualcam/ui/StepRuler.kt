@@ -9,7 +9,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.SeekBar
-import com.fariq.dualcam.R
 import kotlin.math.roundToInt
 
 private const val STEP_SPACING_DP = 12
@@ -17,17 +16,13 @@ private const val TICKS_PER_LONG_TICK = 3
 private const val SHORT_TICK_DP = 8
 private const val LONG_TICK_DP = 14
 
-/** Penggaris EV: geser untuk mengubah, ketuk dua kali untuk kembali ke 0. */
-class ExposureRuler(context: Context) : View(context) {
-    var onStepChanged: (Int) -> Unit = {}
-    var steps = 0..0
-        set(value) {
-            field = value
-            showStep(step.coerceIn(value))
-        }
-    var stepEv = 0f
-    var step = 0
-        private set
+/** Penggaris berlangkah: geser untuk mengubah, ketuk dua kali untuk kembali ke langkah bawaan. */
+class StepRuler(context: Context) : View(context) {
+    var onStepChanged: (index: Int) -> Unit = {}
+    private var stepCount = 1
+    private var index = 0
+    private var defaultIndex = 0
+    private var describeStep: (Int) -> String = { "" }
     // Posisi geser dalam langkah, belum dibulatkan
     private var dragPosition = 0f
 
@@ -43,37 +38,44 @@ class ExposureRuler(context: Context) : View(context) {
     }
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
-            dragPosition = step.toFloat()
+            dragPosition = index.toFloat()
             return true
         }
 
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
             dragPosition = (dragPosition + distanceX / dp(STEP_SPACING_DP))
-                .coerceIn(steps.first.toFloat(), steps.last.toFloat())
+                .coerceIn(0f, (stepCount - 1).toFloat())
             changeTo(dragPosition.roundToInt())
             return true
         }
 
         override fun onDoubleTap(e: MotionEvent): Boolean {
-            changeTo(0)
+            changeTo(defaultIndex)
             return true
         }
     })
 
     init {
         isFocusable = true
-        showStep(0)
     }
 
-    fun showStep(newStep: Int) {
-        step = newStep
-        contentDescription = context.getString(R.string.exposure_value, formatExposure(step, stepEv))
+    /** [describe] memberi teks untuk pembaca layar di tiap langkah. */
+    fun show(stepCount: Int, index: Int, defaultIndex: Int, describe: (Int) -> String) {
+        this.stepCount = stepCount
+        this.defaultIndex = defaultIndex
+        describeStep = describe
+        showStep(index.coerceIn(0, stepCount - 1))
+    }
+
+    private fun showStep(newIndex: Int) {
+        index = newIndex
+        contentDescription = describeStep(index)
         invalidate()
     }
 
-    private fun changeTo(newStep: Int) {
-        val clamped = newStep.coerceIn(steps)
-        if (clamped == step) return
+    private fun changeTo(newIndex: Int) {
+        val clamped = newIndex.coerceIn(0, stepCount - 1)
+        if (clamped == index) return
         showStep(clamped)
         onStepChanged(clamped)
     }
@@ -95,8 +97,8 @@ class ExposureRuler(context: Context) : View(context) {
 
     override fun performAccessibilityAction(action: Int, arguments: android.os.Bundle?): Boolean {
         when (action) {
-            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> changeTo(step + 1)
-            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> changeTo(step - 1)
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD -> changeTo(index + 1)
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD -> changeTo(index - 1)
             else -> return super.performAccessibilityAction(action, arguments)
         }
         return true
@@ -105,10 +107,10 @@ class ExposureRuler(context: Context) : View(context) {
     override fun onDraw(canvas: Canvas) {
         val centerX = width / 2f
         val centerY = height / 2f
-        for (value in steps) {
-            val x = centerX + (value - step) * dp(STEP_SPACING_DP)
+        for (step in 0 until stepCount) {
+            val x = centerX + (step - index) * dp(STEP_SPACING_DP)
             if (x < 0 || x > width) continue
-            val isLong = value % TICKS_PER_LONG_TICK == 0
+            val isLong = (step - defaultIndex) % TICKS_PER_LONG_TICK == 0
             val half = dp(if (isLong) LONG_TICK_DP else SHORT_TICK_DP) / 2f
             tick.alpha = if (isLong) 0xCC else 0x59
             canvas.drawLine(x, centerY - half, x, centerY + half, tick)

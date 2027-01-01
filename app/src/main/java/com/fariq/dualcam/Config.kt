@@ -17,7 +17,11 @@ object Config {
     /** Batas tunggu satu foto, supaya tombolnya tidak terkunci selamanya. */
     const val PHOTO_TIMEOUT_MS = 5_000L
 
-    const val FPS = 30
+    const val DEFAULT_FPS = 30
+    val FPS_CHOICES = listOf(24, 25, DEFAULT_FPS, 60)
+    /** Mulai fps ini gambar per detiknya cukup banyak untuk butuh bitrate lebih. */
+    const val HIGH_FPS = 60
+    const val HIGH_FPS_BITRATE_PERCENT = 150
     const val AUDIO_SAMPLE_RATE = 44_100
     const val AUDIO_BITRATE = 128_000
 }

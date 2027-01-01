@@ -21,3 +21,15 @@ fun MediaCodec.drain(
         if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return true
     }
 }
+
+/** Salinan milik sendiri, supaya buffer codec bisa segera dilepas. */
+fun copySample(track: Track, data: java.nio.ByteBuffer, info: MediaCodec.BufferInfo): EncodedSample {
+    val source = data.duplicate()
+    source.limit(info.offset + info.size).position(info.offset)
+    val copy = java.nio.ByteBuffer.allocate(info.size).put(source)
+    copy.flip()
+    return EncodedSample(
+        track, copy, info.presentationTimeUs,
+        isKeyFrame = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0,
+    )
+}
