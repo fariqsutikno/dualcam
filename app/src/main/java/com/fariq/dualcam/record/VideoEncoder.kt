@@ -12,7 +12,7 @@ import kotlin.concurrent.thread
 class VideoEncoder(
     val size: PixelSize,
     bitrate: Int,
-    private val writer: Mp4Writer,
+    private val sink: SampleSink<MediaFormat>,
     private val onFailure: (Throwable) -> Unit,
 ) {
     private val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
@@ -45,12 +45,12 @@ class VideoEncoder(
                 try {
                     isDone = codec.drain(
                         DRAIN_TIMEOUT_US,
-                        { format -> reportingFailure { writer.addTrack(Track.VIDEO, format) } },
-                        { data, info -> reportingFailure { writer.write(Track.VIDEO, data, info) } },
+                        { format -> reportingFailure { sink.addTrack(Track.VIDEO, format) } },
+                        { data, info -> reportingFailure { sink.write(copySample(Track.VIDEO, data, info)) } },
                     )
                 } catch (e: Exception) {
                     // Codec-nya sendiri rusak; tidak ada lagi yang bisa dikuras
-                    writer.markBroken()
+                    sink.markBroken()
                     onFailure(e)
                     break
                 }

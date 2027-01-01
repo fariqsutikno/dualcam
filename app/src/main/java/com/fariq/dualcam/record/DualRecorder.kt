@@ -1,6 +1,7 @@
 package com.fariq.dualcam.record
 
 import android.content.Context
+import android.media.MediaFormat
 import android.util.Log
 import com.fariq.dualcam.VideoSize
 import com.fariq.dualcam.gl.RenderPipeline
@@ -12,76 +13,119 @@ import java.util.Date
 import java.util.Locale
 
 private const val LOG_TAG = "DualRecorder"
+private const val PRE_ROLL_US = 5_000_000L
+// Batas pengaman per file; 6 detik pada 16 Mbps sekitar 12 MB
+private const val MAX_HELD_BYTES = 24_000_000
 
-/** Satu sesi rekaman: dua video, satu audio. [onFailure] bisa datang dari thread mana pun. */
+/**
+ * Satu sesi rekaman: dua video, satu audio. [start] menyalakan encoder, [record] membuat filenya.
+ * Rekaman biasa memanggil [record] dulu; siaga memanggil [start] saja, dan [record] saat REKAM.
+ * Semuanya di thread worker rekaman. [onFailure] bisa datang dari thread mana pun.
+ */
 class DualRecorder(
     private val context: Context,
     private val pipeline: RenderPipeline,
     private val clock: RecordingClock,
-    private val onFailure: (Throwable) -> Unit,
+    private var onFailure: (Throwable) -> Unit,
 ) {
     // Dijalankan terbalik: sumber daya yang dibuat terakhir dilepas lebih dulu
     private val releaseSteps = mutableListOf<() -> Unit>()
-    private var landscapeOutcome = SaveOutcome.FAILED
-    private var portraitOutcome = SaveOutcome.FAILED
+    private val landscapeHold = SampleHold<MediaFormat>(PRE_ROLL_US, MAX_HELD_BYTES)
+    private val portraitHold = SampleHold<MediaFormat>(PRE_ROLL_US, MAX_HELD_BYTES)
+    private var landscapeWriter: Mp4Writer? = null
+    private var portraitWriter: Mp4Writer? = null
+    private var failure: Throwable? = null
+    @Volatile private var isRecordingToFiles = false
 
     /** Kalau melempar, semua yang sudah dibuat sudah dilepas lagi. */
-    fun start() {
+    fun start() = orStop {
+        val source = pipeline.sourceSize
+        val hold = pipeline.hold
+        val landscape = createVideoEncoder(videoSize(source, isPortrait = false, hold), landscapeHold)
+        val portrait = createVideoEncoder(videoSize(source, isPortrait = true, hold), portraitHold)
+        val audio = AudioEncoder(
+            listOf(landscapeHold, portraitHold), clock, ::report,
+            // Rekaman biasa tetap jalan dengan suara senyap; hanya siaga yang mengalah
+            onSilenced = { if (!isRecordingToFiles) report(MicrophoneFailure("Mikrofon diambil aplikasi lain")) },
+        )
+        releaseSteps += audio::stop
+        landscape.start()
+        portrait.start()
+        audio.start()
+        releaseSteps += pipeline::stopOutputs
+        pipeline.startOutputs(
+            VideoOutput(landscape.surface, landscape.size),
+            VideoOutput(portrait.surface, portrait.size),
+            clock,
+        ) { isPortrait, error ->
+            (if (isPortrait) portraitHold else landscapeHold).markBroken()
+            report(error)
+        }
+    }
+
+    /** Membuat kedua file bernama waktu sekarang. Kalau melempar, semua sudah dilepas. */
+    fun record() = orStop {
+        isRecordingToFiles = true
+        val name = "KA_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val landscape = Mp4Writer(VideoFile(context, "${name}_landscape")).also { landscapeWriter = it }
+        val portrait = Mp4Writer(VideoFile(context, "${name}_portrait")).also { portraitWriter = it }
+        landscapeHold.attach(landscape)
+        portraitHold.attach(portrait)
+    }
+
+    /**
+     * Mengalihkan kabar gagal ke rekaman yang memakai perekam siaga ini.
+     *
+     * @return false kalau siaganya sudah gagal, sehingga tidak boleh dipakai.
+     */
+    @Synchronized
+    fun takeOver(onFailure: (Throwable) -> Unit): Boolean {
+        if (failure != null) return false
+        // Mulai sekarang mikrofon yang dibisukan tidak lagi dianggap kegagalan
+        isRecordingToFiles = true
+        this.onFailure = onFailure
+        return true
+    }
+
+    // File ditutup setelah encoder berhenti, supaya ekornya ikut tertulis. File tanpa video dihapus
+    fun stop(): SaveReport {
+        releaseAll()
+        val report = SaveReport(close(landscapeWriter), close(portraitWriter))
+        landscapeWriter = null
+        portraitWriter = null
+        return report
+    }
+
+    private fun close(writer: Mp4Writer?): SaveOutcome = writer?.let {
+        runCatching(it::close).onFailure { e -> Log.e(LOG_TAG, "Gagal menutup file", e) }.getOrNull()
+    } ?: SaveOutcome.FAILED
+
+    private inline fun orStop(action: () -> Unit) {
         try {
-            val name = "KA_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val landscapeWriter = createWriter("${name}_landscape") { landscapeOutcome = it }
-            val portraitWriter = createWriter("${name}_portrait") { portraitOutcome = it }
-            val source = pipeline.sourceSize
-            val hold = pipeline.hold
-            val landscape = createVideoEncoder(videoSize(source, isPortrait = false, hold), landscapeWriter)
-            val portrait = createVideoEncoder(videoSize(source, isPortrait = true, hold), portraitWriter)
-            val audio = AudioEncoder(listOf(landscapeWriter, portraitWriter), clock, ::report)
-            releaseSteps += audio::stop
-            landscape.start()
-            portrait.start()
-            audio.start()
-            releaseSteps += pipeline::stopOutputs
-            pipeline.startOutputs(
-                VideoOutput(landscape.surface, landscape.size),
-                VideoOutput(portrait.surface, portrait.size),
-                clock,
-            ) { isPortrait, error ->
-                (if (isPortrait) portraitWriter else landscapeWriter).markBroken()
-                report(error)
-            }
+            action()
         } catch (e: Throwable) {
             Log.e(LOG_TAG, "Gagal memulai rekaman", e)
-            releaseAll()
+            stop()
             throw e
         }
     }
 
-    fun stop(): SaveReport {
-        releaseAll()
-        return SaveReport(landscapeOutcome, portraitOutcome)
-    }
-
-    // File tanpa video dihapus oleh close()
-    private fun createWriter(name: String, onClosed: (SaveOutcome) -> Unit): Mp4Writer {
-        val writer = Mp4Writer(VideoFile(context, name))
-        releaseSteps += { onClosed(writer.close()) }
-        return writer
-    }
-
-    private fun createVideoEncoder(video: VideoSize, writer: Mp4Writer): VideoEncoder {
+    private fun createVideoEncoder(video: VideoSize, sink: SampleSink<MediaFormat>): VideoEncoder {
         val encoder = try {
-            VideoEncoder(video.pixels, video.bitrate, writer, ::report)
+            VideoEncoder(video.pixels, video.bitrate, sink, ::report)
         } catch (e: Exception) {
             val fallback = video.fallback ?: throw e
             Log.w(LOG_TAG, "Encoder menolak ${video.pixels}, memakai ${fallback.pixels}", e)
-            return createVideoEncoder(fallback, writer)
+            return createVideoEncoder(fallback, sink)
         }
         releaseSteps += encoder::stop
         return encoder
     }
 
+    @Synchronized
     private fun report(error: Throwable) {
         Log.e(LOG_TAG, "Rekaman gagal", error)
+        failure = error
         onFailure(error)
     }
 

@@ -2,7 +2,9 @@ package com.fariq.dualcam.record
 
 import android.annotation.SuppressLint
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -13,9 +15,11 @@ import kotlin.concurrent.thread
 /** Satu mikrofon, hasil AAC-nya ditulis ke semua file. */
 @SuppressLint("MissingPermission") // izin sudah dicek di MainActivity
 class AudioEncoder(
-    private val writers: List<Mp4Writer>,
+    private val sinks: List<SampleSink<MediaFormat>>,
     clock: RecordingClock,
     private val onFailure: (Throwable) -> Unit,
+    /** Sistem membisukan mikrofon untuk aplikasi lain, misalnya telepon. */
+    private val onSilenced: () -> Unit,
 ) {
     private val bufferSize = maxOf(
         AudioRecord.getMinBufferSize(
@@ -33,6 +37,11 @@ class AudioEncoder(
     private var lastPtsUs = 0L
     private var endPtsUs = 0L
     private val slicer = PcmSlicer(clock)
+    private val silenceWatcher = object : AudioManager.AudioRecordingCallback() {
+        override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+            if (configs.any { it.isClientSilenced }) onSilenced()
+        }
+    }
 
     init {
         try {
@@ -61,6 +70,8 @@ class AudioEncoder(
 
     fun start() {
         codec.start()
+        // Dipanggil langsung di thread pemberi kabar; onSilenced hanya meneruskan
+        record.registerAudioRecordingCallback(Runnable::run, silenceWatcher)
         record.startRecording()
         if (record.recordingState != AudioRecord.RECORDSTATE_RECORDING) {
             throw MicrophoneFailure("AudioRecord tidak mulai merekam")
@@ -103,12 +114,15 @@ class AudioEncoder(
 
     private fun output(timeoutUs: Long): Boolean = codec.drain(
         timeoutUs,
-        { format -> forEachWriter { it.addTrack(Track.AUDIO, format) } },
-        { data, info -> forEachWriter { it.write(Track.AUDIO, data, info) } },
+        { format -> forEachSink { it.addTrack(Track.AUDIO, format) } },
+        { data, info ->
+            val sample = copySample(Track.AUDIO, data, info)
+            forEachSink { it.write(sample) }
+        },
     )
 
     // Penulis yang gagal tidak boleh membuat pasangannya kehilangan sample
-    private fun forEachWriter(write: (Mp4Writer) -> Unit) = writers.forEach {
+    private fun forEachSink(write: (SampleSink<MediaFormat>) -> Unit) = sinks.forEach {
         try { write(it) } catch (e: Throwable) { onFailure(e) }
     }
 
@@ -117,6 +131,7 @@ class AudioEncoder(
         // Sebelum join, supaya read yang sedang menunggu kembali. Melempar kalau belum sempat mulai
         runCatching { record.stop() }
         drainThread?.join()
+        record.unregisterAudioRecordingCallback(silenceWatcher)
         runCatching { codec.stop() }
         record.release()
         codec.release()

@@ -16,4 +16,10 @@ class CameraSettingsTest {
         assertEquals(true, parseGridOn(true))
         for (stored in listOf(null, 1, "true")) assertEquals(false, parseGridOn(stored))
     }
+
+    @Test
+    fun `rekam mundur awalnya mati`() {
+        assertEquals(true, parsePreRollOn(true))
+        for (stored in listOf(null, 1, "true")) assertEquals(false, parsePreRollOn(stored))
+    }
 }

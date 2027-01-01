@@ -1,6 +1,7 @@
 package com.fariq.dualcam.ui
 
 import android.content.Context
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.View
@@ -12,12 +13,14 @@ private const val MESSAGE_DURATION_MS = 3_000L
 private const val TIME_TEXT_SP = 16f
 private const val TEXT_SP = 14f
 private const val DOT_SIZE_DP = 10
+private const val STANDBY_DOT_SIZE_DP = 6
 
-/** Semua keterangan yang ikut berputar sebagai satu blok: durasi rekam, kunci, dan pesan. */
+/** Semua keterangan yang ikut berputar sebagai satu blok: durasi rekam, siaga, kunci, dan pesan. */
 class Notices(context: Context) : LinearLayout(context) {
     // Sengaja bukan live region: TalkBack tidak boleh membacakan durasi tiap detik
     private val elapsed = context.pill(TIME_TEXT_SP, RECORD_COLOR)
     private val remaining = context.pill(TEXT_SP, PILL_COLOR)
+    private val standby = context.pill(TEXT_SP, PILL_COLOR).apply { setText(R.string.pre_roll_standby) }
     private val lock = context.pill(TEXT_SP, PILL_COLOR).apply {
         setText(R.string.focus_locked)
         setTextColor(ACCENT_COLOR)
@@ -32,19 +35,28 @@ class Notices(context: Context) : LinearLayout(context) {
     init {
         orientation = VERTICAL
         gravity = Gravity.CENTER_HORIZONTAL
-        val dot = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(android.graphics.Color.WHITE)
-            setSize(dp(DOT_SIZE_DP), dp(DOT_SIZE_DP))
-        }
-        elapsed.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null)
-        elapsed.compoundDrawablePadding = dp(DOT_SIZE_DP)
-        for (view in listOf<TextView>(elapsed, remaining, lock, message)) {
+        elapsed.showDot(Color.WHITE, DOT_SIZE_DP)
+        standby.showDot(RECORD_COLOR, STANDBY_DOT_SIZE_DP)
+        for (view in listOf<TextView>(elapsed, remaining, standby, lock, message)) {
             view.visibility = View.GONE
             addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(DOT_SIZE_DP) / 2
             })
         }
+    }
+
+    private fun TextView.showDot(color: Int, sizeDp: Int) {
+        val dot = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            setSize(dp(sizeDp), dp(sizeDp))
+        }
+        setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null)
+        compoundDrawablePadding = dp(sizeDp)
+    }
+
+    fun showStandby(isStandingBy: Boolean) {
+        standby.visibility = if (isStandingBy) VISIBLE else GONE
     }
 
     fun showRecording(elapsedText: String, remainingText: String, isPaused: Boolean) {

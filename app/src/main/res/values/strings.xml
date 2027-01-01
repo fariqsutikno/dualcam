@@ -5,6 +5,11 @@
     <string name="pause">Jeda rekaman</string>
     <string name="resume">Lanjutkan rekaman</string>
     <string name="recording_paused">Jeda %1$s</string>
+    <string name="pre_roll">Rekam\nmundur</string>
+    <string name="pre_roll_on">Rekam mundur nyala</string>
+    <string name="pre_roll_off">Rekam mundur mati</string>
+    <string name="pre_roll_standby">Siaga 5 dtk</string>
+    <string name="pre_roll_unavailable">Rekam mundur tidak bisa disiapkan. REKAM biasa tetap bisa dipakai</string>
     <string name="cancel_countdown">Batalkan hitung mundur</string>
     <string name="recording_remaining">Sisa %1$s</string>
     <string name="storage_too_low_to_record">Memori kurang dari %1$d MB</string>

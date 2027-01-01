@@ -22,6 +22,7 @@ class CameraControls(
     private val camera: CameraController,
     private val settings: CameraSettings,
     private val showMessage: (String) -> Unit,
+    private val onPreRollChanged: () -> Unit,
     private val onFramesMoved: (FramePosition) -> Unit,
 ) {
     private val context = screen.context
@@ -39,6 +40,7 @@ class CameraControls(
         private set
 
     val timer: TimerChoice get() = settings.timer
+    val isPreRollOn: Boolean get() = settings.isPreRollOn
 
     init {
         screen.flashButton.setOnClickListener { toggleFlash() }
@@ -49,6 +51,11 @@ class CameraControls(
         screen.gridButton.setOnClickListener {
             settings.isGridOn = !settings.isGridOn
             render()
+        }
+        screen.exposurePanel.preRollButton.setOnClickListener {
+            settings.isPreRollOn = !settings.isPreRollOn
+            render()
+            onPreRollChanged()
         }
         screen.adjustButton.setOnClickListener {
             isPanelOpen = !isPanelOpen
@@ -233,6 +240,8 @@ class CameraControls(
             showHasExposure(hasExposure)
             showCanCenter(isOffCentre)
             (reportButton.parent as View).visibility = visibleIf(!isBusyRecording)
+            (preRollButton.parent as View).visibility = visibleIf(!isBusyRecording)
+            showPreRoll(settings.isPreRollOn)
         }
         screen.zoomPill.visibility = visibleIf(screen.zoomPill.hasChoices && !isPanelShown)
     }

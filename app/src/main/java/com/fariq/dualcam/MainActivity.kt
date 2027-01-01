@@ -27,6 +27,7 @@ import com.fariq.dualcam.record.RecordingClock
 import com.fariq.dualcam.record.RecordingSession
 import com.fariq.dualcam.record.RecordingState
 import com.fariq.dualcam.record.SaveReport
+import com.fariq.dualcam.record.Standby
 import com.fariq.dualcam.settings.CameraSettings
 import com.fariq.dualcam.storage.MIN_FREE_TO_CONTINUE_BYTES
 import com.fariq.dualcam.storage.MIN_FREE_TO_START_BYTES
@@ -65,6 +66,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var recordingClock = RecordingClock()
     private var recordingStartedNs = 0L
     private var hasThumbnail = false
+    private lateinit var standby: Standby<StandbyTarget, DualRecorder>
     private var isRecoveryDone = false
     private var isCameraReady = false
     private var isCapturingPhoto = false
@@ -97,6 +99,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen = CameraScreen(this)
         setContentView(screen)
         session = createSession()
+        standby = createStandby()
         photoSaver = PhotoSaver(applicationContext)
         camera = CameraController(
             this,
@@ -118,7 +121,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             onFeatures = { controls.showFeatures(it) },
         )
         countdown = createCountdown()
-        controls = CameraControls(screen, camera, CameraSettings(this), ::tell) { pipeline?.framePosition = it }
+        controls = CameraControls(
+            screen, camera, CameraSettings(this), ::tell, onPreRollChanged = ::updateStandby,
+        ) { pipeline?.framePosition = it }
         showRecordingState()
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { pressShutter(Shutter.RECORD) }
@@ -144,6 +149,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (session.state != RecordingState.IDLE) return
         pipeline?.hold = sensedHold
         screen.showHold(sensedHold)
+        updateStandby()
     }
 
     private fun createSession(): RecordingSession {
@@ -152,8 +158,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             worker = recordingWorker,
             main = mainExecutor,
             startRecording = { onFailure ->
-                val recorder = DualRecorder(appContext, checkNotNull(recordingPipeline), recordingClock, onFailure)
-                recorder.start()
+                // Perekam siaga yang sehat tinggal dibuatkan file; selain itu mulai dari nol
+                val prepared = standby.take()?.let { recorder ->
+                    if (recorder.takeOver(onFailure)) recorder else null.also { recorder.stop() }
+                }
+                val recorder = prepared?.also { it.record() }
+                    ?: DualRecorder(appContext, checkNotNull(recordingPipeline), recordingClock, onFailure).also {
+                        it.record()
+                        it.start()
+                    }
                 recorder::stop
             },
             onStateChanged = { state ->
@@ -162,8 +175,40 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 showRecordingState()
                 if (state == RecordingState.RECORDING) startStatusUpdates() else stopStatusUpdates()
             },
-            onFinished = ::showSaveResult,
+            onFinished = { report, error ->
+                showSaveResult(report, error)
+                standby.retry()
+                updateStandby()
+            },
         )
+    }
+
+    /** Semua yang menentukan encoder siaga. */
+    private data class StandbyTarget(val pipeline: RenderPipeline, val source: PixelSize, val hold: HoldOrientation)
+
+    private fun createStandby(): Standby<StandbyTarget, DualRecorder> {
+        val appContext = applicationContext
+        return Standby(
+            worker = recordingWorker,
+            main = mainExecutor,
+            schedule = { task, delayMs -> statusUpdates.postDelayed(task, delayMs) },
+            unschedule = statusUpdates::removeCallbacks,
+            startRecorder = { target, clock, onFailure ->
+                DualRecorder(appContext, target.pipeline, clock, onFailure).also { it.start() }
+            },
+            stopRecorder = { it.stop() },
+            onRunningChanged = { screen.notices.showStandby(it) },
+            onFailure = {
+                Log.e(LOG_TAG, "Siaga gagal", it)
+                tell(getString(R.string.pre_roll_unavailable))
+            },
+        )
+    }
+
+    private fun updateStandby() {
+        val isWanted = controls.isPreRollOn && isOnScreen && hasPermissions() && isCameraReady &&
+            isRecoveryDone && session.state == RecordingState.IDLE
+        standby.update(pipeline?.takeIf { isWanted }?.let { StandbyTarget(it, it.sourceSize, it.hold) })
     }
 
     // Antre di worker yang sama dengan rekaman, supaya file yang sedang direkam tidak ikut dipulihkan
@@ -209,6 +254,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val isPaused = recordingClock.isPaused
         screen.pauseButton.showIcon(if (isPaused) R.drawable.ic_play else R.drawable.ic_pause)
         screen.pauseButton.contentDescription = getString(if (isPaused) R.string.resume else R.string.pause)
+        updateStandby()
     }
 
     private fun canStartRecording() = session.state == RecordingState.IDLE && isRecoveryDone && isCameraReady
@@ -366,7 +412,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         totalBitrate = recordingBitrate(currentPipeline.sourceSize, currentPipeline.hold)
         recordingPipeline = currentPipeline
-        recordingClock = RecordingClock()
+        // Harus sebelum session.start(), yang membuat siaga tidak diinginkan lagi dan membuangnya
+        recordingClock = standby.handOver() ?: RecordingClock()
         session.start()
     }
 
@@ -453,6 +500,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         isOnScreen = true
+        standby.retry()
+        updateStandby()
         orientationListener.enable()
         startCamera()
         refreshThumbnail()
@@ -469,6 +518,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         countdown.cancel()
         screen.notices.takePending().forEach(::toast)
         session.stop()
+        updateStandby()
         orientationListener.disable()
         super.onPause()
     }

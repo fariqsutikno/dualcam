@@ -9,7 +9,9 @@ fun parseTimerChoice(stored: Any?): TimerChoice =
 
 fun parseGridOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
-/** Satu-satunya pemakai SharedPreferences. Hanya grid dan timer yang disimpan. */
+fun parsePreRollOn(stored: Any?): Boolean = stored as? Boolean ?: false
+
+/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, dan rekam mundur yang disimpan. */
 class CameraSettings(context: Context) {
     private val preferences = context.getSharedPreferences("camera", Context.MODE_PRIVATE)
 
@@ -22,7 +24,12 @@ class CameraSettings(context: Context) {
         get() = parseTimerChoice(preferences.all[KEY_TIMER])
         set(value) = preferences.edit().putInt(KEY_TIMER, value.seconds).apply()
 
+    var isPreRollOn: Boolean
+        get() = parsePreRollOn(preferences.all[KEY_PRE_ROLL])
+        set(value) = preferences.edit().putBoolean(KEY_PRE_ROLL, value).apply()
+
     private companion object {
+        const val KEY_PRE_ROLL = "pre_roll"
         const val KEY_GRID = "grid"
         const val KEY_TIMER = "timer_seconds"
     }
