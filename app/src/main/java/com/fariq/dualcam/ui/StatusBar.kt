@@ -23,7 +23,9 @@ class StatusBar(context: Context) : LinearLayout(context) {
 
     init {
         gravity = Gravity.END or Gravity.CENTER_VERTICAL
+        // Persen baterai yang diputar lebih tinggi daripada barisnya
         clipChildren = false
+        clipToPadding = false
         setPadding(dp(ITEM_GAP_DP), 0, dp(ITEM_GAP_DP), 0)
         addView(memory, LayoutParams(dp(ICON_SIZE_DP), dp(ICON_SIZE_DP)))
         addView(battery, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
