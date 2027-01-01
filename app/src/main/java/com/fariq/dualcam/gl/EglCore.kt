@@ -16,19 +16,9 @@ class EglCore {
     init {
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1)) { "EGL init gagal" }
-        val recordableAndroid = 0x3142
-        val attribs = intArrayOf(
-            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
-            // Tanpa alpha yang terpilih RGBX, dan ImageReader foto (RGBA_8888) menolaknya
-            EGL14.EGL_ALPHA_SIZE, 8,
-            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
-            recordableAndroid, 1, EGL14.EGL_NONE,
-        )
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val count = IntArray(1)
-        EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, count, 0)
-        config = checkNotNull(configs[0]) { "Config EGL tidak ada" }
+        // Tanpa alpha yang terpilih bisa RGBX, dan ImageReader foto (RGBA_8888) menolaknya. HP yang
+        // tidak punya config beralpha tetap bisa merekam; fotonya lewat glReadPixels
+        config = checkNotNull(chooseConfig(alphaBits = 8) ?: chooseConfig(alphaBits = 0)) { "Config EGL tidak ada" }
         context = EGL14.eglCreateContext(
             display, config, EGL14.EGL_NO_CONTEXT,
             intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE), 0,
@@ -38,6 +28,20 @@ class EglCore {
             intArrayOf(EGL14.EGL_WIDTH, 1, EGL14.EGL_HEIGHT, 1, EGL14.EGL_NONE), 0,
         )
         makeCurrent(offscreen)
+    }
+
+    private fun chooseConfig(alphaBits: Int): EGLConfig? {
+        val recordableAndroid = 0x3142
+        val attribs = intArrayOf(
+            EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+            EGL14.EGL_ALPHA_SIZE, alphaBits,
+            EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
+            EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
+            recordableAndroid, 1, EGL14.EGL_NONE,
+        )
+        val configs = arrayOfNulls<EGLConfig>(1)
+        EGL14.eglChooseConfig(display, attribs, 0, configs, 0, 1, IntArray(1), 0)
+        return configs[0]
     }
 
     fun createWindow(surface: Surface): EGLSurface =
