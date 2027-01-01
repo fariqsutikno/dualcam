@@ -52,6 +52,17 @@ class ManualExposureTest {
     }
 
     @Test
+    fun `mode kereta melonggarkan shutter seperlunya sebelum menyerah di 1 per 250`() {
+        // Butuh ISO 20000 di 1/500, jadi cukup 1/400 di ISO tertinggi
+        val loosened = trainExposure(ManualExposure(2000, SECOND / 50), ranges)
+        assertEquals(LimitedExposure(ManualExposure(16000, SECOND / 400), isTooDark = false), loosened)
+        val tooDark = trainExposure(ManualExposure(3200, SECOND / 30), ranges)
+        assertEquals(LimitedExposure(ManualExposure(16000, SECOND / 250), isTooDark = true), tooDark)
+        val bright = trainExposure(ManualExposure(100, SECOND / 50), ranges)
+        assertEquals(ManualExposure(1000, SECOND / 500), bright.exposure)
+    }
+
+    @Test
     fun `ISO terukur di bawah rentang dijepit ke bawah tanpa dianggap gelap`() {
         val train = limitShutter(ManualExposure(20, SECOND / 1000), ranges, TRAIN_SHUTTER_NS)
         assertEquals(LimitedExposure(ManualExposure(100, SECOND / 1000), isTooDark = false), train)
@@ -66,9 +77,9 @@ class ManualExposureTest {
     }
 
     @Test
-    fun `mode kereta bertahan hanya dengan shutter 1 per 500 atau lebih cepat`() {
-        assertEquals(true, isTrainShutter(ManualExposure(100, SECOND / 500)))
+    fun `mode kereta bertahan hanya dengan shutter 1 per 250 atau lebih cepat`() {
+        assertEquals(true, isTrainShutter(ManualExposure(100, SECOND / 250)))
         assertEquals(true, isTrainShutter(ManualExposure(100, SECOND / 2000)))
-        assertEquals(false, isTrainShutter(ManualExposure(100, SECOND / 400)))
+        assertEquals(false, isTrainShutter(ManualExposure(100, SECOND / 200)))
     }
 }

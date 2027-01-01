@@ -3,8 +3,8 @@ package com.fariq.dualcam.ui
 import com.fariq.dualcam.R
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.CameraFeatures
+import com.fariq.dualcam.camera.FpsChoice
 import com.fariq.dualcam.camera.ManualRanges
-import com.fariq.dualcam.camera.TRAIN_SHUTTER_NS
 import com.fariq.dualcam.camera.WhiteBalance
 import com.fariq.dualcam.camera.isTrainShutter
 import com.fariq.dualcam.camera.isoSteps
@@ -13,6 +13,7 @@ import com.fariq.dualcam.camera.longestShutterNs
 import com.fariq.dualcam.camera.nearestStepIndex
 import com.fariq.dualcam.camera.shutterSteps
 import com.fariq.dualcam.camera.startingExposure
+import com.fariq.dualcam.camera.trainExposure
 
 /** EV, ISO, shutter, white balance, pilihan FPS, dan Mode Kereta di panel Atur. */
 class ManualControls(
@@ -20,7 +21,7 @@ class ManualControls(
     private val camera: CameraController,
     private val showMessage: (String) -> Unit,
     private val onTrainModeChanged: (isOn: Boolean) -> Unit,
-    private val onFpsPicked: (Int) -> Unit,
+    private val onFpsPicked: (FpsChoice) -> Unit,
     private val onChanged: () -> Unit,
 ) {
     private val context = panel.context
@@ -57,7 +58,7 @@ class ManualControls(
     fun limitShutterToFrame() {
         val manual = camera.manualExposure ?: return
         val ranges = features?.manual ?: return
-        camera.setManualExposure(limitShutter(manual, ranges, longestShutterNs(camera.fps)).exposure)
+        camera.setManualExposure(limitShutter(manual, ranges, longestShutterNs(camera.fps.encoderFps)).exposure)
     }
 
     /** @return false kalau HP tidak menawarkan satu pengaturan pun. */
@@ -72,7 +73,8 @@ class ManualControls(
             current?.whiteBalances.orEmpty(),
             camera.whiteBalance.takeIf { shown == Adjustment.WHITE_BALANCE },
         )
-        panel.showFpsChoices(current?.frameRates.orEmpty(), camera.fps.takeIf { shown == Adjustment.FPS })
+        val frameRates = current?.frameRates.orEmpty().map(::FpsChoice)
+        panel.showFpsChoices(listOf(FpsChoice.AUTO) + frameRates, camera.fps.takeIf { shown == Adjustment.FPS })
         when (shown) {
             Adjustment.EV -> showExposureRuler(checkNotNull(current))
             Adjustment.ISO -> showIsoRuler(checkNotNull(current?.manual))
@@ -87,7 +89,7 @@ class ManualControls(
         Adjustment.ISO.takeIf { current.manual != null },
         Adjustment.SHUTTER.takeIf { current.manual != null },
         Adjustment.WHITE_BALANCE.takeIf { current.whiteBalances.any { it != WhiteBalance.AUTO } },
-        Adjustment.FPS.takeIf { current.frameRates.size > 1 },
+        Adjustment.FPS,
     )
 
     private fun showExposureRuler(current: CameraFeatures) {
@@ -111,7 +113,7 @@ class ManualControls(
     }
 
     private fun showShutterRuler(ranges: ManualRanges) {
-        val steps = shutterSteps(ranges.shutterNs, camera.fps)
+        val steps = shutterSteps(ranges.shutterNs, camera.fps.encoderFps)
         val shutterNs = camera.manualExposure?.shutterNs
         val index = shutterNs?.let { 1 + nearestStepIndex(steps, it) } ?: 0
         panel.showRulerValue(shutterNs?.let(::formatShutter) ?: context.getString(R.string.value_auto))
@@ -140,11 +142,11 @@ class ManualControls(
     // Kamera tidak bisa mengotomatiskan salah satu saja: yang tidak dipilih memakai nilai terukur
     private fun pickManualStep(ranges: ManualRanges, index: Int) {
         if (index == 0) return returnToAuto()
-        val base = camera.manualExposure ?: startingExposure(camera.measuredExposure, ranges, camera.fps)
+        val base = camera.manualExposure ?: startingExposure(camera.measuredExposure, ranges, camera.fps.encoderFps)
         val picked = if (shown == Adjustment.ISO) {
             base.copy(iso = isoSteps(ranges.iso)[index - 1])
         } else {
-            base.copy(shutterNs = shutterSteps(ranges.shutterNs, camera.fps)[index - 1])
+            base.copy(shutterNs = shutterSteps(ranges.shutterNs, camera.fps.encoderFps)[index - 1])
         }
         camera.setManualExposure(picked)
         // Pilihan pengguna tetap dipakai, hanya modenya yang ditinggalkan
@@ -169,7 +171,7 @@ class ManualControls(
         } else {
             val measured = camera.measuredExposure
                 ?: return showMessage(context.getString(R.string.train_mode_unavailable))
-            val train = limitShutter(measured, ranges, TRAIN_SHUTTER_NS)
+            val train = trainExposure(measured, ranges)
             camera.setManualExposure(train.exposure)
             isTrainMode = true
             onTrainModeChanged(true)

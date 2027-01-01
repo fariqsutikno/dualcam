@@ -2,6 +2,7 @@ package com.fariq.dualcam.settings
 
 import android.content.Context
 import com.fariq.dualcam.Config
+import com.fariq.dualcam.camera.FpsChoice
 
 enum class TimerChoice(val seconds: Int) { OFF(0), THREE(3), TEN(10) }
 
@@ -16,7 +17,8 @@ fun parseTimestampOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
 fun parseEconomyOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
-fun parseFps(stored: Any?): Int = Config.FPS_CHOICES.firstOrNull { it == stored } ?: Config.DEFAULT_FPS
+// Versi lama selalu menyimpan angka, jadi kunci yang kosong berarti belum pernah disetel
+fun parseFps(stored: Any?) = FpsChoice(Config.FPS_CHOICES.firstOrNull { it == stored })
 
 /** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, rekam mundur, fps, tanggal, dan hemat yang disimpan. */
 class CameraSettings(context: Context) {
@@ -43,9 +45,12 @@ class CameraSettings(context: Context) {
         get() = parseEconomyOn(preferences.all[KEY_ECONOMY])
         set(value) = preferences.edit().putBoolean(KEY_ECONOMY, value).apply()
 
-    var fps: Int
+    var fps: FpsChoice
         get() = parseFps(preferences.all[KEY_FPS])
-        set(value) = preferences.edit().putInt(KEY_FPS, value).apply()
+        set(value) {
+            val fixed = value.fixedFps
+            preferences.edit().run { if (fixed == null) remove(KEY_FPS) else putInt(KEY_FPS, fixed) }.apply()
+        }
 
     private companion object {
         const val KEY_FPS = "fps"

@@ -3,9 +3,11 @@ package com.fariq.dualcam.camera
 import kotlin.math.abs
 import kotlin.math.ln
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 const val NANOS_PER_SECOND = 1_000_000_000L
 const val TRAIN_SHUTTER_NS = NANOS_PER_SECOND / 500
+const val TRAIN_SLOWEST_SHUTTER_NS = NANOS_PER_SECOND / 250
 
 private val STANDARD_ISO = listOf(
     25, 32, 40, 50, 64, 80, 100, 125, 160, 200, 250, 320, 400, 500, 640, 800, 1000, 1250, 1600, 2000, 2500,
@@ -28,7 +30,7 @@ data class ManualRanges(val iso: IntRange, val shutterNs: LongRange)
 data class LimitedExposure(val exposure: ManualExposure, val isTooDark: Boolean)
 
 /** false berarti gerak kereta tidak lagi beku, jadi bukan Mode Kereta. */
-fun isTrainShutter(exposure: ManualExposure) = exposure.shutterNs <= TRAIN_SHUTTER_NS
+fun isTrainShutter(exposure: ManualExposure) = exposure.shutterNs <= TRAIN_SLOWEST_SHUTTER_NS
 
 /** Shutter tidak boleh lebih lama dari satu frame. */
 fun longestShutterNs(fps: Int) = NANOS_PER_SECOND / fps
@@ -56,6 +58,15 @@ fun limitShutter(measured: ManualExposure, ranges: ManualRanges, longestNs: Long
         ManualExposure(neededIso.coerceIn(ranges.iso), shutterNs),
         isTooDark = neededIso > ranges.iso.last,
     )
+}
+
+/** 1/500; kalau ISO mentok, dilonggarkan seperlunya sampai [TRAIN_SLOWEST_SHUTTER_NS]. */
+fun trainExposure(measured: ManualExposure, ranges: ManualRanges): LimitedExposure {
+    val fastest = limitShutter(measured, ranges, TRAIN_SHUTTER_NS)
+    if (!fastest.isTooDark) return fastest
+    val neededNs = (measured.iso.toDouble() * measured.shutterNs / ranges.iso.last).roundToLong()
+    val shutterNs = neededNs.coerceAtMost(TRAIN_SLOWEST_SHUTTER_NS).coerceIn(ranges.shutterNs)
+    return LimitedExposure(ManualExposure(ranges.iso.last, shutterNs), isTooDark = neededNs > TRAIN_SLOWEST_SHUTTER_NS)
 }
 
 fun startingExposure(measured: ManualExposure?, ranges: ManualRanges, fps: Int): ManualExposure =

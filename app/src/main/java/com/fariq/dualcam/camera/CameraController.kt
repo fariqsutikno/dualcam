@@ -59,7 +59,7 @@ class CameraController(
             settings = settings.copy(flashMode = mode)
         }
 
-    val fps: Int get() = settings.fps
+    val fps: FpsChoice get() = settings.fps
     private var isEconomyOn = false
     val manualExposure: ManualExposure? get() = settings.manualExposure
     val whiteBalance: WhiteBalance get() = settings.whiteBalance
@@ -117,7 +117,7 @@ class CameraController(
 
     fun setTorch(isOn: Boolean) = changeSettings(settings.copy(isTorchOn = isOn))
 
-    fun setFps(fps: Int) = changeSettings(settings.copy(fps = fps))
+    fun setFps(fps: FpsChoice) = changeSettings(settings.copy(fps = fps))
 
     /** null mengembalikan pencahayaan otomatis. */
     fun setManualExposure(exposure: ManualExposure?) = changeSettings(settings.copy(manualExposure = exposure))
@@ -344,9 +344,10 @@ class CameraController(
             try {
                 repeatStream(settings)
             } catch (e: IllegalArgumentException) {
-                if (settings.fps == Config.DEFAULT_FPS) throw e
-                Log.w(LOG_TAG, "Kamera menolak ${settings.fps} fps", e)
-                repeatStream(settings.copy(fps = Config.DEFAULT_FPS))
+                val safest = FpsChoice(Config.DEFAULT_FPS)
+                if (settings.fps == safest) throw e
+                Log.w(LOG_TAG, "Kamera menolak ${settings.fps}", e)
+                repeatStream(settings.copy(fps = safest))
                 onMain(onFpsRejected)
             }
         }

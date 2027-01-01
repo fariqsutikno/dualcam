@@ -132,7 +132,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 val source = checkNotNull(pipeline).sourceSize
                 controls.showFeatures(features.copy(frameRates = encodableFps(source, features.frameRates)))
             },
-            onFpsRejected = { controls.fallBackFps() },
+            onFpsRejected = { controls.replaceRejectedFps() },
         )
         countdown = createCountdown()
         controls = CameraControls(

@@ -9,6 +9,7 @@ import com.fariq.dualcam.R
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.CameraFeatures
 import com.fariq.dualcam.camera.FlashMode
+import com.fariq.dualcam.camera.FpsChoice
 import com.fariq.dualcam.dragFrames
 import com.fariq.dualcam.settings.CameraSettings
 import com.fariq.dualcam.settings.TimerChoice
@@ -51,7 +52,7 @@ class CameraControls(
     val timer: TimerChoice get() = settings.timer
     val isPreRollOn: Boolean get() = settings.isPreRollOn
     val isTimestampOn: Boolean get() = settings.isTimestampOn
-    val fps: Int get() = settings.fps
+    val fps: Int get() = settings.fps.encoderFps
 
     init {
         camera.setFps(settings.fps)
@@ -107,22 +108,30 @@ class CameraControls(
         setZoom(zoomRatio)
         manualControls.showFeatures(newFeatures)
         // Pilihan tersimpan bisa berasal dari sebelum kamera atau encoder berubah
-        if (settings.fps !in newFeatures.frameRates) fallBackFps()
+        settings.fps.fixedFps?.let { if (it !in newFeatures.frameRates) fallBackFps() }
         // Kunci fokus hilang saat kamera ditutup, sedangkan Mode Kereta bertahan
         if (manualControls.isTrainMode && isTrainFocusByLock) lockFocus(CENTRE, CENTRE)
         render()
     }
 
-    /** Kamera atau encoder menolak fps terpilih. @return false kalau sudah di bawaan. */
+    /** Encoder menolak fps terpilih. @return false kalau encodernya memang sudah di bawaan. */
     fun fallBackFps(): Boolean {
-        val rejected = settings.fps
-        if (rejected == Config.DEFAULT_FPS) return false
-        applyFps(Config.DEFAULT_FPS)
-        showMessage(context.getString(R.string.fps_unavailable, rejected, Config.DEFAULT_FPS))
+        if (settings.fps.encoderFps == Config.DEFAULT_FPS) return false
+        replaceRejectedFps()
         return true
     }
 
-    private fun applyFps(fps: Int) {
+    /** Angka yang ditolak kembali ke Auto; Auto yang ditolak kamera kembali ke 30 tetap. */
+    fun replaceRejectedFps() {
+        val rejected = settings.fps
+        val fallback = if (rejected == FpsChoice.AUTO) FpsChoice(Config.DEFAULT_FPS) else FpsChoice.AUTO
+        applyFps(fallback)
+        showMessage(
+            context.getString(R.string.fps_unavailable, context.describeFps(rejected), context.describeFps(fallback)),
+        )
+    }
+
+    private fun applyFps(fps: FpsChoice) {
         settings.fps = fps
         camera.setFps(fps)
         manualControls.limitShutterToFrame()

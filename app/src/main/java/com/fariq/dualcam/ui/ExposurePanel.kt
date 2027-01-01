@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.fariq.dualcam.Config
 import com.fariq.dualcam.R
+import com.fariq.dualcam.camera.FpsChoice
 import com.fariq.dualcam.camera.WhiteBalance
 
 private const val VALUE_TEXT_SP = 16f
@@ -43,6 +44,9 @@ private val WHITE_BALANCE_LABELS = mapOf(
     WhiteBalance.FLUORESCENT to R.string.white_balance_fluorescent,
 )
 
+fun Context.describeFps(choice: FpsChoice): String =
+    choice.fixedFps?.let { getString(R.string.fps_choice, it) } ?: getString(R.string.fps_auto)
+
 /** Strip "Atur": nilai, tautan Tengahkan dan Cek HP, pilihan pengaturan, dan penggaris. */
 class ExposurePanel(context: Context) : LinearLayout(context) {
     val ruler = StepRuler(context)
@@ -65,11 +69,11 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
     private val whiteBalanceChips = WhiteBalance.entries.associateWith { choice ->
         link(WHITE_BALANCE_LABELS.getValue(choice)).apply { setOnClickListener { onWhiteBalancePicked(choice) } }
     }
-    var onFpsPicked: (Int) -> Unit = {}
-    private val fpsChips = Config.FPS_CHOICES.associateWith { fps ->
-        link(R.string.adjust_fps).apply {
-            text = fps.toString()
-            setOnClickListener { onFpsPicked(fps) }
+    var onFpsPicked: (FpsChoice) -> Unit = {}
+    private val fpsChips = (listOf(FpsChoice.AUTO) + Config.FPS_CHOICES.map(::FpsChoice)).associateWith { choice ->
+        link(R.string.value_auto).apply {
+            choice.fixedFps?.let { text = it.toString() }
+            setOnClickListener { onFpsPicked(choice) }
         }
     }
     // Deretan sendiri: baris atas sudah penuh di HP selebar 360 dp
@@ -184,13 +188,14 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
     }
 
     /** [chosen] null menyembunyikan deretannya. */
-    fun showFpsChoices(offered: List<Int>, chosen: Int?) {
+    fun showFpsChoices(offered: List<FpsChoice>, chosen: FpsChoice?) {
         fpsRow.visibility = if (chosen == null) GONE else VISIBLE
-        for ((fps, chip) in fpsChips) {
-            chip.showCell(fps in offered)
-            chip.showSelected(fps == chosen, Color.WHITE)
+        for ((choice, chip) in fpsChips) {
+            chip.showCell(choice in offered)
+            chip.showSelected(choice == chosen, Color.WHITE)
+            val name = context.describeFps(choice)
             chip.contentDescription =
-                context.getString(if (fps == chosen) R.string.fps_chosen else R.string.fps_choice, fps)
+                if (choice == chosen) context.getString(R.string.adjust_chosen, name) else name
         }
     }
 

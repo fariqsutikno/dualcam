@@ -1,5 +1,6 @@
 package com.fariq.dualcam.settings
 
+import com.fariq.dualcam.camera.FpsChoice
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -24,9 +25,10 @@ class CameraSettingsTest {
     }
 
     @Test
-    fun `fps yang tidak dikenal kembali ke 30`() {
-        assertEquals(60, parseFps(60))
-        for (stored in listOf(null, 15, "60", true)) assertEquals(30, parseFps(stored))
+    fun `angka dari versi lama tetap terbaca dan selain itu Auto`() {
+        assertEquals(FpsChoice(60), parseFps(60))
+        assertEquals(FpsChoice(30), parseFps(30))
+        for (stored in listOf(null, 15, "60", true)) assertEquals(FpsChoice.AUTO, parseFps(stored))
     }
 
     @Test

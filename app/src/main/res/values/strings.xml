@@ -96,12 +96,12 @@
     <string name="white_balance_chosen">White balance %1$s, dipilih</string>
     <string name="adjust_fps">FPS</string>
     <string name="fps_choice">%1$d fps</string>
-    <string name="fps_chosen">%1$d fps, dipilih</string>
-    <string name="fps_unavailable">%1$d fps tidak bisa dipakai, kembali ke %2$d fps</string>
+    <string name="fps_auto">FPS Auto</string>
+    <string name="fps_unavailable">%1$s tidak bisa dipakai, kembali ke %2$s</string>
     <string name="train_mode">Kereta</string>
     <string name="train_mode_on">Mode Kereta nyala</string>
     <string name="train_mode_off">Mode Kereta mati</string>
-    <string name="train_mode_too_dark">Terlalu gelap untuk 1/500, gambar akan lebih gelap</string>
+    <string name="train_mode_too_dark">Terlalu gelap untuk 1/250, gambar akan lebih gelap</string>
     <string name="train_mode_unavailable">Mode Kereta tidak tersedia: HP tidak melaporkan pencahayaan</string>
     <string name="focus_locked">Terkunci</string>
     <string name="preview">Pratinjau</string>

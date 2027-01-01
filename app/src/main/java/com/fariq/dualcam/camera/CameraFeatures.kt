@@ -40,7 +40,7 @@ internal data class ShotSettings(
     val whiteBalance: WhiteBalance = WhiteBalance.AUTO,
     /** Dioptri; null berarti fokus tidak ditahan di jarak tertentu. */
     val heldFocusDistance: Float? = null,
-    val fps: Int = Config.DEFAULT_FPS,
+    val fps: FpsChoice = FpsChoice.AUTO,
 )
 
 private val AWB_MODES = mapOf(
@@ -86,8 +86,9 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
             null
         }
     }
-    val fixedFrameRates = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
-        .orEmpty().filter { it.lower == it.upper }.map { it.upper }
+    private val aeFpsRanges = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+        .orEmpty().map { it.lower..it.upper }
+    val fixedFrameRates = aeFpsRanges.filter { it.first == it.last }.map { it.last }
     private val awbModes = characteristics.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
 
     val features = run {
@@ -133,8 +134,8 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
     ) {
         val zoomRatio = settings.zoomRatio.coerceIn(features.zoomRange)
         // Kalau tidak dilaporkan, laju frame dibiarkan diatur kamera
-        if (settings.fps in fixedFrameRates) {
-            request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(settings.fps, settings.fps))
+        chooseAeFpsRange(settings.fps, aeFpsRanges)?.let {
+            request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(it.first, it.last))
         }
         var region = array?.let { ArrayRect(0, 0, it.width, it.height) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && zoomRatioRange != null) {
@@ -183,9 +184,9 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
             request.set(CaptureRequest.SENSOR_SENSITIVITY, manual.iso.coerceIn(ranges.iso))
             request.set(
                 CaptureRequest.SENSOR_EXPOSURE_TIME,
-                manual.shutterNs.coerceAtMost(longestShutterNs(settings.fps)).coerceIn(ranges.shutterNs),
+                manual.shutterNs.coerceAtMost(longestShutterNs(settings.fps.encoderFps)).coerceIn(ranges.shutterNs),
             )
-            request.set(CaptureRequest.SENSOR_FRAME_DURATION, longestShutterNs(settings.fps))
+            request.set(CaptureRequest.SENSOR_FRAME_DURATION, longestShutterNs(settings.fps.encoderFps))
         }
 
         val isFlashing = !settings.isTorchOn && flash != FlashMode.OFF
