@@ -15,4 +15,5 @@
     <string name="camera_disabled">Kamera dinonaktifkan oleh perangkat</string>
     <string name="camera_do_not_disturb">Matikan mode Jangan Ganggu lalu buka lagi DualCam</string>
     <string name="camera_error">Kamera error (%1$d)</string>
+    <string name="videos_recovered">%1$d video diselamatkan</string>
 </resources>

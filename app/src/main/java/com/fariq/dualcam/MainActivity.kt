@@ -20,6 +20,7 @@ import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.buildDeviceReport
 import com.fariq.dualcam.gl.RenderPipeline
 import com.fariq.dualcam.record.DualRecorder
+import com.fariq.dualcam.storage.recoverPendingVideos
 import com.fariq.dualcam.ui.CameraScreen
 import kotlin.concurrent.thread
 
@@ -67,6 +68,19 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.recordButton.setOnClickListener { toggleRecording() }
         screen.reportButton.setOnClickListener { showDeviceReport() }
         if (!hasPermissions()) permissionRequest.launch(PERMISSIONS)
+        recoverUnfinishedVideos()
+    }
+
+    // REKAM baru aktif setelah selesai, supaya file yang sedang direkam tidak ikut dipulihkan
+    private fun recoverUnfinishedVideos() {
+        screen.recordButton.isEnabled = false
+        thread(name = "video-recovery") {
+            val recoveredCount = recoverPendingVideos(applicationContext)
+            runOnUiThread {
+                screen.recordButton.isEnabled = true
+                if (recoveredCount > 0) toast(getString(R.string.videos_recovered, recoveredCount))
+            }
+        }
     }
 
     private fun hasPermissions() =

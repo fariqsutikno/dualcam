@@ -60,6 +60,8 @@ dependencies {
     implementation("androidx.camera:camera-core:$cameraxVersion")
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
+    // API-nya @UnstableApi, jadi versinya dikunci dan hanya record/Mp4Writer.kt yang mengimpornya
+    implementation("androidx.media3:media3-muxer:1.11.2")
     testImplementation("junit:junit:4.13.2")
 }
 
