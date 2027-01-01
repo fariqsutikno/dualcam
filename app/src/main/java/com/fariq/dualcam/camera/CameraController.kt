@@ -244,7 +244,8 @@ class CameraController(
                 cameraExecutor,
                 watchSession(camera, input, sizes.stream, reader),
             )
-            if (!mightSupport(camera, session)) return configureNext(camera)
+            // Kombinasi terakhir selalu dicoba, sebab jawaban sebagian HP tidak bisa dipercaya
+            if (candidates.hasNext() && !mightSupport(camera, session)) return configureNext(camera)
             try {
                 camera.createCaptureSession(session)
             } catch (e: IllegalArgumentException) {
@@ -492,13 +493,13 @@ class CameraController(
             deliver(photo, jpeg, error)
         }
 
-        // Foto dari koneksi lama dianggap gagal, supaya tombolnya tetap bebas lagi
+        // Foto yang sudah jadi tetap disimpan walau kameranya keburu ditutup
         private fun deliver(photo: PhotoRequest, jpeg: ByteArray?, error: Throwable?) {
             context.mainExecutor.execute {
-                if (jpeg != null && current === this) {
+                if (jpeg != null) {
                     photo.onJpeg(jpeg)
                 } else {
-                    photo.onFailure(error ?: IllegalStateException("Kamera sudah diganti"))
+                    photo.onFailure(error ?: IllegalStateException("Foto gagal tanpa keterangan"))
                 }
             }
         }

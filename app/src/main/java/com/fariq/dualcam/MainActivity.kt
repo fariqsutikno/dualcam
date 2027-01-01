@@ -423,6 +423,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         refreshThumbnail()
     }
 
+    // Di layar terbagi, kamera yang direbut aplikasi lain kembali tanpa onResume
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isOnScreen) startCamera()
+    }
+
     override fun onPause() {
         isOnScreen = false
         countdown.cancel()
