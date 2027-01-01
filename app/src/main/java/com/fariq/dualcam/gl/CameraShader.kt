@@ -27,14 +27,15 @@ class CameraShader {
 
     /**
      * @param cropX bagian lebar yang diambil (1 = penuh)
+     * @param cropY bagian tinggi yang diambil (1 = penuh)
      * @param flipped true kalau HP dipegang landscape terbalik
      */
-    fun draw(matrix: FloatArray, width: Int, height: Int, cropX: Float, flipped: Boolean) {
+    fun draw(matrix: FloatArray, width: Int, height: Int, cropX: Float, cropY: Float, flipped: Boolean) {
         GLES20.glViewport(0, 0, width, height)
         GLES20.glUseProgram(program)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
         GLES20.glUniformMatrix4fv(uMatrix, 1, false, matrix, 0)
-        GLES20.glUniform1f(uCrop, cropX)
+        GLES20.glUniform2f(uCrop, cropX, cropY)
         GLES20.glUniform1i(uFlip, if (flipped) 1 else 0)
         GLES20.glEnableVertexAttribArray(aPosition)
         GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 0, quad)
@@ -66,13 +67,13 @@ class CameraShader {
         const val VERTEX = """
             attribute vec2 aPosition;
             uniform mat4 uMatrix;
-            uniform float uCrop;
+            uniform vec2 uCrop;
             uniform int uFlip;
             varying vec2 vTex;
             void main() {
                 gl_Position = vec4(aPosition, 0.0, 1.0);
                 vec2 uv = aPosition * 0.5 + 0.5;
-                uv.x = 0.5 + (uv.x - 0.5) * uCrop;
+                uv = 0.5 + (uv - 0.5) * uCrop;
                 vec2 st = vec2(uv.y, 1.0 - uv.x);
                 if (uFlip == 1) st = vec2(1.0 - uv.y, uv.x);
                 vTex = (uMatrix * vec4(st, 0.0, 1.0)).xy;

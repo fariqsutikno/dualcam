@@ -6,4 +6,13 @@
     <string name="device_report_title">Laporan HP</string>
     <string name="share">Bagikan</string>
     <string name="close">Tutup</string>
+    <string name="permission_needed">Izin kamera dan mikrofon diperlukan</string>
+    <string name="permission_blocked">Izin kamera atau mikrofon ditolak. Aktifkan di Pengaturan supaya DualCam bisa merekam.</string>
+    <string name="open_settings">Buka Pengaturan</string>
+    <string name="no_back_camera">HP ini tidak punya kamera belakang</string>
+    <string name="camera_setup_failed">Gagal menyiapkan kamera: %1$s</string>
+    <string name="camera_in_use">Kamera sedang dipakai aplikasi lain</string>
+    <string name="camera_disabled">Kamera dinonaktifkan oleh perangkat</string>
+    <string name="camera_do_not_disturb">Matikan mode Jangan Ganggu lalu buka lagi DualCam</string>
+    <string name="camera_error">Kamera error (%1$d)</string>
 </resources>

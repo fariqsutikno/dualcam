@@ -1,18 +1,21 @@
 package com.fariq.dualcam
 
 import android.Manifest
-import android.app.Activity
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.buildDeviceReport
 import com.fariq.dualcam.gl.RenderPipeline
@@ -21,11 +24,22 @@ import com.fariq.dualcam.ui.CameraScreen
 import kotlin.concurrent.thread
 
 /** Menyambungkan tampilan, kamera, dan perekam. */
-class MainActivity : Activity(), SurfaceHolder.Callback {
+class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var screen: CameraScreen
     private lateinit var camera: CameraController
     private var pipeline: RenderPipeline? = null
     private var recorder: DualRecorder? = null
+
+    private val permissionRequest =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+            val denied = grants.filterValues { !it }.keys
+            when {
+                denied.isEmpty() -> startCamera()
+                // Sistem tidak akan bertanya lagi; satu-satunya jalan lewat Pengaturan
+                denied.any { !shouldShowRequestPermissionRationale(it) } -> showSettingsDialog()
+                else -> toast(getString(R.string.permission_needed))
+            }
+        }
 
     // Putar 180 derajat antar landscape tidak memicu callback lain
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -43,19 +57,30 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null)
         screen = CameraScreen(this)
         setContentView(screen)
-        camera = CameraController(this) { message -> runOnUiThread { toast(message) } }
+        camera = CameraController(this) { message ->
+            // Kamera yang error saat merekam: simpan dulu yang sudah ada
+            stopRecording()
+            toast(message)
+        }
         screen.preview.holder.setFixedSize(1280, 720)
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { toggleRecording() }
         screen.reportButton.setOnClickListener { showDeviceReport() }
-        if (!hasPermissions()) requestPermissions(PERMISSIONS, 1)
+        if (!hasPermissions()) permissionRequest.launch(PERMISSIONS)
     }
 
     private fun hasPermissions() =
         PERMISSIONS.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, results: IntArray) {
-        if (hasPermissions()) openCamera() else toast("Izin kamera dan mikrofon diperlukan")
+    private fun showSettingsDialog() {
+        val settings = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null),
+        )
+        AlertDialog.Builder(this)
+            .setMessage(R.string.permission_blocked)
+            .setPositiveButton(R.string.open_settings) { _, _ -> startActivity(settings) }
+            .setNegativeButton(R.string.close, null)
+            .show()
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
@@ -63,19 +88,19 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         if (pipeline != null) return
         pipeline = RenderPipeline(holder.surface, width, height).also { it.flipped = isFlipped() }
-        openCamera()
+        startCamera()
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
         stopRecording()
-        camera.close()
+        camera.stop()
         pipeline?.release()
         pipeline = null
     }
 
-    private fun openCamera() {
-        val target = pipeline?.cameraSurface ?: return
-        if (hasPermissions()) camera.open(target)
+    private fun startCamera() {
+        val target = pipeline ?: return
+        if (hasPermissions()) camera.start(target)
     }
 
     private fun isFlipped(): Boolean {
@@ -86,7 +111,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun toggleRecording() {
         if (recorder != null) return stopRecording()
         val currentPipeline = pipeline ?: return
-        if (!hasPermissions()) return requestPermissions(PERMISSIONS, 1)
+        if (!hasPermissions()) return permissionRequest.launch(PERMISSIONS)
         // Arah dikunci saat mulai rekam
         currentPipeline.flipped = isFlipped()
         try {
@@ -137,18 +162,16 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     override fun onResume() {
         super.onResume()
         pipeline?.flipped = isFlipped()
-        openCamera()
+        startCamera()
     }
 
     override fun onPause() {
         stopRecording()
-        camera.close()
         super.onPause()
     }
 
     override fun onDestroy() {
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
-        camera.release()
         super.onDestroy()
     }
 
