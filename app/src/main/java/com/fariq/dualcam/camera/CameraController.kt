@@ -115,7 +115,9 @@ class CameraController(
             val streams = map.getOutputSizes(SurfaceTexture::class.java).orEmpty().map {
                 StreamSize(PixelSize(it.width, it.height), map.getOutputMinFrameDuration(SurfaceTexture::class.java, it))
             }
-            val jpegSizes = map.getOutputSizes(ImageFormat.JPEG).orEmpty().map { PixelSize(it.width, it.height) }
+            // Ukuran terbesar sering hanya ada di daftar kedua, karena kamera tidak sanggup 20 fps di sana
+            val jpegSizes = (map.getOutputSizes(ImageFormat.JPEG).orEmpty() +
+                map.getHighResolutionOutputSizes(ImageFormat.JPEG).orEmpty()).map { PixelSize(it.width, it.height) }
             candidates = rankSessions(streams, jpegSizes).iterator()
             frameRate = Range(Config.FPS, Config.FPS).takeIf {
                 it in characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
