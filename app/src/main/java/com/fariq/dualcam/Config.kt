@@ -12,6 +12,11 @@ object Config {
     const val COMPACT_SHORT_SIDE = 608
     const val COMPACT_BITRATE = 5_000_000
 
+    const val JPEG_QUALITY = 95
+
+    /** Batas tunggu satu foto, supaya tombolnya tidak terkunci selamanya. */
+    const val PHOTO_TIMEOUT_MS = 5_000L
+
     const val FPS = 30
     const val AUDIO_SAMPLE_RATE = 44_100
     const val AUDIO_BITRATE = 128_000

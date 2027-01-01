@@ -15,6 +15,7 @@ class CameraShader {
     private val uMatrix = GLES20.glGetUniformLocation(program, "uMatrix")
     private val uCrop = GLES20.glGetUniformLocation(program, "uCrop")
     private val uQuarterTurns = GLES20.glGetUniformLocation(program, "uQuarterTurns")
+    private val uVerticalScale = GLES20.glGetUniformLocation(program, "uVerticalScale")
 
     private val quad: FloatBuffer = ByteBuffer.allocateDirect(8 * 4)
         .order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -27,14 +28,25 @@ class CameraShader {
         GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR)
     }[0]
 
-    /** @param crop bagian sumber yang diambil, di sumbu HP (bukan sumbu hasil). */
-    fun draw(matrix: FloatArray, width: Int, height: Int, hold: HoldOrientation, crop: CenterCrop) {
+    /**
+     * @param crop bagian sumber yang diambil, di sumbu HP (bukan sumbu hasil).
+     * @param isFlipped untuk dibaca balik: glReadPixels mulai dari baris bawah.
+     */
+    fun draw(
+        matrix: FloatArray,
+        width: Int,
+        height: Int,
+        hold: HoldOrientation,
+        crop: CenterCrop,
+        isFlipped: Boolean = false,
+    ) {
         GLES20.glViewport(0, 0, width, height)
         GLES20.glUseProgram(program)
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
         GLES20.glUniformMatrix4fv(uMatrix, 1, false, matrix, 0)
         GLES20.glUniform2f(uCrop, crop.across, crop.along)
         GLES20.glUniform1i(uQuarterTurns, hold.viewRotationDegrees / QUARTER_TURN_DEGREES)
+        GLES20.glUniform1f(uVerticalScale, if (isFlipped) -1f else 1f)
         GLES20.glEnableVertexAttribArray(aPosition)
         GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 0, quad)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
@@ -69,9 +81,10 @@ class CameraShader {
             uniform mat4 uMatrix;
             uniform vec2 uCrop;
             uniform int uQuarterTurns;
+            uniform float uVerticalScale;
             varying vec2 vTex;
             void main() {
-                gl_Position = vec4(aPosition, 0.0, 1.0);
+                gl_Position = vec4(aPosition.x, aPosition.y * uVerticalScale, 0.0, 1.0);
                 vec2 uv = aPosition * 0.5 + 0.5;
                 vec2 st = uv;
                 if (uQuarterTurns == 1) st = vec2(uv.y, 1.0 - uv.x);

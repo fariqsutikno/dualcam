@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.util.Log
 import android.view.OrientationEventListener
 import android.view.SurfaceHolder
 import android.view.View
@@ -20,6 +21,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.buildDeviceReport
 import com.fariq.dualcam.gl.RenderPipeline
+import com.fariq.dualcam.photo.PhotoReport
+import com.fariq.dualcam.photo.PhotoSaver
 import com.fariq.dualcam.record.DualRecorder
 import com.fariq.dualcam.record.RecordingSession
 import com.fariq.dualcam.record.RecordingState
@@ -31,6 +34,7 @@ import com.fariq.dualcam.storage.recoverPendingVideos
 import com.fariq.dualcam.storage.remainingRecordingSeconds
 import com.fariq.dualcam.ui.CameraScreen
 import com.fariq.dualcam.ui.chooseCauseMessage
+import com.fariq.dualcam.ui.choosePhotoMessage
 import com.fariq.dualcam.ui.chooseSaveMessage
 import com.fariq.dualcam.ui.formatDuration
 import java.util.concurrent.Executors
@@ -46,6 +50,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var recordingPipeline: RenderPipeline? = null
     private var isRecoveryDone = false
     private var isCameraReady = false
+    private var isTakingPhoto = false
+    private lateinit var photoSaver: PhotoSaver
     private val statusUpdates = Handler(Looper.getMainLooper())
     private var lastFreeBytes = 0L
     private var totalBitrate = 0
@@ -71,6 +77,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen = CameraScreen(this)
         setContentView(screen)
         session = createSession()
+        photoSaver = PhotoSaver(applicationContext)
         camera = CameraController(
             this,
             onError = { message ->
@@ -87,6 +94,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         showRecordingState()
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { toggleRecording() }
+        screen.photoButton.setOnClickListener { takePhoto() }
         screen.reportButton.setOnClickListener { showDeviceReport() }
         if (!hasPermissions()) permissionRequest.launch(PERMISSIONS)
         recoverUnfinishedVideos()
@@ -147,6 +155,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.recordButton.setText(if (state == RecordingState.RECORDING) R.string.stop else R.string.record)
         screen.recordButton.isEnabled = state == RecordingState.RECORDING ||
             (state == RecordingState.IDLE && isRecoveryDone && isCameraReady)
+        screen.photoButton.isEnabled = isCameraReady && !isTakingPhoto &&
+            (state == RecordingState.IDLE || state == RecordingState.RECORDING)
         screen.reportButton.visibility = if (state == RecordingState.IDLE) View.VISIBLE else View.GONE
     }
 
@@ -250,6 +260,40 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         session.start()
     }
 
+    private fun takePhoto() {
+        val currentPipeline = pipeline ?: return
+        if (isTakingPhoto || !isCameraReady) return
+        if (freeVideoBytes() < MIN_FREE_TO_CONTINUE_BYTES) {
+            return toast(getString(R.string.storage_too_low_for_photo, MIN_FREE_TO_CONTINUE_BYTES / BYTES_PER_MB))
+        }
+        // Arah yang sama dengan kotak di layar; selama merekam ikut dibekukan
+        val hold = currentPipeline.hold
+        val takenAtMs = System.currentTimeMillis()
+        isTakingPhoto = true
+        showRecordingState()
+        // Foto besar menghentikan aliran sebentar, jadi selama merekam diambil dari frame
+        if (session.state == RecordingState.IDLE && camera.canTakeFullPhoto) {
+            val sensorOrientation = camera.sensorOrientation
+            camera.takePhoto(
+                onJpeg = { photoSaver.saveJpeg(it, sensorOrientation, hold, takenAtMs, ::showPhotoResult) },
+                onFailure = {
+                    Log.e(LOG_TAG, "Foto gagal", it)
+                    showPhotoResult(PhotoReport(isLandscapeSaved = false, isPortraitSaved = false))
+                },
+            )
+        } else {
+            currentPipeline.captureFrame(hold) { landscape, portrait ->
+                photoSaver.saveFrames(landscape, portrait, takenAtMs, ::showPhotoResult)
+            }
+        }
+    }
+
+    private fun showPhotoResult(report: PhotoReport) {
+        isTakingPhoto = false
+        showRecordingState()
+        toast(getString(choosePhotoMessage(report)))
+    }
+
     private fun showDeviceReport() {
         // Cegah ketukan ganda selagi kemampuan HP dibaca
         screen.reportButton.isEnabled = false
@@ -300,6 +344,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun toast(message: String) = Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
 
     private companion object {
+        const val LOG_TAG = "MainActivity"
         const val DURATION_UPDATE_INTERVAL_MS = 1_000L
         const val STORAGE_CHECK_INTERVAL_MS = 2_000L
         const val MS_PER_SECOND = 1_000L

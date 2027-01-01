@@ -3,18 +3,29 @@ package com.fariq.dualcam.gl
 import android.graphics.SurfaceTexture
 import android.opengl.EGL14
 import android.opengl.EGLSurface
+import android.opengl.GLES20
 import android.os.Handler
 import android.os.HandlerThread
+import android.util.Log
 import android.view.Surface
 import com.fariq.dualcam.CenterCrop
+import com.fariq.dualcam.Config
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.landscapeCrop
+import com.fariq.dualcam.photo.framePhotoSize
 import com.fariq.dualcam.portraitCrop
+import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
+
+private const val LOG_TAG = "RenderPipeline"
+private const val BYTES_PER_PIXEL = 4
 
 /** Pipeline dilepas, biasanya karena aplikasi ditinggalkan saat rekaman masih disiapkan. */
 class PipelineReleasedException : IllegalStateException("Pipeline sudah dilepas")
+
+/** Satu area foto, RGBA dengan baris atas lebih dulu. */
+class FramePixels(val rgba: ByteBuffer, val size: PixelSize)
 
 /** Surface encoder beserta ukuran gambarnya. */
 class VideoOutput(val surface: Surface, val size: PixelSize)
@@ -26,6 +37,21 @@ class VideoOutput(val surface: Surface, val size: PixelSize)
 class RenderPipeline(preview: Surface, private var previewWidth: Int, private var previewHeight: Int) {
     private class Target(val surface: EGLSurface, val size: PixelSize, val isPortrait: Boolean)
 
+    // Satu area per frame kamera, supaya render thread tidak tertahan dua pembacaan sekaligus
+    private class FrameCapture(
+        val hold: HoldOrientation,
+        val source: PixelSize,
+        val landscapeBuffer: ByteBuffer,
+        val portraitBuffer: ByteBuffer,
+        val onCaptured: (landscape: FramePixels?, portrait: FramePixels?) -> Unit,
+    ) {
+        var isLandscapeDone = false
+        var landscape: FramePixels? = null
+        var portrait: FramePixels? = null
+    }
+
+    private var capture: FrameCapture? = null
+    private val captureTimeout = Runnable { finishCapture() }
     private val thread = HandlerThread("render").apply { start() }
     private val handler = Handler(thread.looper)
     private val matrix = FloatArray(16)
@@ -101,6 +127,110 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         shader.draw(matrix, previewWidth, previewHeight, HoldOrientation.UPRIGHT, CenterCrop(1f, 1f))
         egl.swap(screen)
         if (recording.isNotEmpty()) drawOutputs(frameClock.timeNs(source.timestamp, System.nanoTime()))
+        capture?.let(::captureNextArea)
+    }
+
+    /**
+     * Kedua area diambil dari dua frame berurutan pada piksel asli sumber. [onCaptured] dipanggil
+     * tepat sekali, di thread mana pun, dan tidak boleh menunggu apa pun; area yang gagal null.
+     */
+    fun captureFrame(hold: HoldOrientation, onCaptured: (landscape: FramePixels?, portrait: FramePixels?) -> Unit) {
+        val source = sourceSize
+        // Dialokasikan di thread pemanggil supaya render thread tidak menunggu memori
+        val request = try {
+            FrameCapture(
+                hold, source,
+                allocatePixels(framePhotoSize(source, hold, isPortrait = false)),
+                allocatePixels(framePhotoSize(source, hold, isPortrait = true)),
+                onCaptured,
+            )
+        } catch (e: OutOfMemoryError) {
+            Log.e(LOG_TAG, "Memori tidak cukup untuk foto", e)
+            return onCaptured(null, null)
+        }
+        val isPosted = handler.post {
+            if (isReleased || drawnTexture == null || capture != null) {
+                onCaptured(null, null)
+            } else {
+                capture = request
+                handler.postDelayed(captureTimeout, Config.PHOTO_TIMEOUT_MS)
+            }
+        }
+        if (!isPosted) onCaptured(null, null)
+    }
+
+    private fun allocatePixels(size: PixelSize) = ByteBuffer.allocateDirect(size.width * size.height * BYTES_PER_PIXEL)
+
+    private fun captureNextArea(request: FrameCapture) {
+        if (request.source != sourceSize) return finishCapture()
+        val isPortrait = request.isLandscapeDone
+        val pixels = try {
+            readArea(request, isPortrait)
+        } catch (e: Exception) {
+            Log.e(LOG_TAG, "Gagal mengambil foto dari frame", e)
+            null
+        }
+        if (isPortrait) {
+            request.portrait = pixels
+            finishCapture()
+        } else {
+            request.landscape = pixels
+            request.isLandscapeDone = true
+        }
+    }
+
+    private fun readArea(request: FrameCapture, isPortrait: Boolean): FramePixels {
+        val size = framePhotoSize(request.source, request.hold, isPortrait)
+        val buffer = if (isPortrait) request.portraitBuffer else request.landscapeBuffer
+        val crop = if (isPortrait) {
+            portraitCrop(request.source, request.hold)
+        } else {
+            landscapeCrop(request.source, request.hold)
+        }
+        withFramebuffer(size) {
+            shader.draw(matrix, size.width, size.height, request.hold, crop, isFlipped = true)
+            GLES20.glReadPixels(0, 0, size.width, size.height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer)
+            val error = GLES20.glGetError()
+            check(error == GLES20.GL_NO_ERROR) { "glReadPixels gagal (0x${Integer.toHexString(error)})" }
+        }
+        return FramePixels(buffer, size)
+    }
+
+    // Framebuffer 0 dipasang lagi, jadi gambar ke layar dan encoder tidak terpengaruh
+    private fun withFramebuffer(size: PixelSize, action: () -> Unit) {
+        val texture = IntArray(1)
+        val framebuffer = IntArray(1)
+        GLES20.glGenTextures(1, texture, 0)
+        GLES20.glGenFramebuffers(1, framebuffer, 0)
+        try {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture[0])
+            GLES20.glTexImage2D(
+                GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, size.width, size.height, 0,
+                GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null,
+            )
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, framebuffer[0])
+            GLES20.glFramebufferTexture2D(
+                GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, texture[0], 0,
+            )
+            check(GLES20.glCheckFramebufferStatus(GLES20.GL_FRAMEBUFFER) == GLES20.GL_FRAMEBUFFER_COMPLETE) {
+                "Framebuffer foto ditolak"
+            }
+            // Buang galat lama supaya pemeriksaan setelah membaca hanya melihat miliknya
+            GLES20.glGetError()
+            action()
+        } finally {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, 0)
+            GLES20.glDeleteFramebuffers(1, framebuffer, 0)
+            GLES20.glDeleteTextures(1, texture, 0)
+        }
+    }
+
+    private fun finishCapture() {
+        val request = capture ?: return
+        capture = null
+        handler.removeCallbacks(captureTimeout)
+        request.onCaptured(request.landscape, request.portrait)
     }
 
     // Satu tujuan yang rusak dilepas; preview dan tujuan lain jalan terus
@@ -153,6 +283,7 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         runBlocking {
             if (isReleased) return@runBlocking
             isReleased = true
+            finishCapture()
             cameraInputs.values.forEach { it.setOnFrameAvailableListener(null) }
             destroyOutputs()
             egl.destroy(screen)

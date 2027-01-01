@@ -9,6 +9,7 @@ import android.hardware.camera2.CameraCaptureSession
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
+import android.hardware.camera2.CaptureFailure
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.OutputConfiguration
 import android.hardware.camera2.params.SessionConfiguration
@@ -39,6 +40,14 @@ class CameraController(
     private val cameraExecutor = Executor { cameraHandler.post(it) }
     private var current: Connection? = null
 
+    /** false juga saat kamera belum siap. */
+    var canTakeFullPhoto = false
+        private set
+
+    /** Derajat searah jarum jam dari gambar mentah sensor ke HP berdiri. */
+    var sensorOrientation = 0
+        private set
+
     /** Aman dipanggil berulang untuk pipeline yang sama. */
     fun start(pipeline: RenderPipeline) {
         if (current?.pipeline === pipeline) return
@@ -50,8 +59,17 @@ class CameraController(
     fun stop() {
         current?.let { cameraHandler.post(it::close) }
         current = null
+        canTakeFullPhoto = false
         onReadyChanged(false)
     }
+
+    /** Tepat satu dari kedua callback dipanggil, di thread utama. */
+    fun takePhoto(onJpeg: (ByteArray) -> Unit, onFailure: (Throwable) -> Unit) {
+        val connection = current ?: return onFailure(IllegalStateException("Kamera belum siap"))
+        cameraHandler.post { connection.capturePhoto(PhotoRequest(onJpeg, onFailure)) }
+    }
+
+    private class PhotoRequest(val onJpeg: (ByteArray) -> Unit, val onFailure: (Throwable) -> Unit)
 
     /** Satu kali buka kamera, dari openCamera sampai onClosed. */
     private inner class Connection(val pipeline: RenderPipeline) : CameraDevice.StateCallback() {
@@ -62,6 +80,11 @@ class CameraController(
         private val photoReaders = mutableListOf<ImageReader>()
         private var candidates: Iterator<SessionSizes> = emptyList<SessionSizes>().iterator()
         private var frameRate: Range<Int>? = null
+        private var rotationToNatural = 0
+        private var session: CameraCaptureSession? = null
+        private var photoReader: ImageReader? = null
+        private var pendingPhoto: PhotoRequest? = null
+        private val photoTimeout = Runnable { failPhoto(IllegalStateException("Kamera tidak mengirim foto")) }
 
         // Izin diperiksa pemanggil; kalau dicabut, SecurityException ditangkap guard
         @SuppressLint("MissingPermission")
@@ -74,6 +97,7 @@ class CameraController(
 
         fun close() {
             isClosing = true
+            failPhoto(IllegalStateException("Kamera ditutup"))
             device?.close()
         }
 
@@ -123,6 +147,7 @@ class CameraController(
             frameRate = Range(Config.FPS, Config.FPS).takeIf {
                 it in characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
             }
+            rotationToNatural = characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
         }
 
         private fun configureNext(camera: CameraDevice): Unit = guard {
@@ -135,15 +160,15 @@ class CameraController(
             val sizes = candidates.next()
             val input = pipeline.openCameraInput(sizes.stream.width, sizes.stream.height) ?: return close()
             inputs += input
-            val photoSurface = sizes.photo?.let {
+            val reader = sizes.photo?.let {
                 ImageReader.newInstance(it.width, it.height, ImageFormat.JPEG, PHOTO_BUFFER_COUNT)
-                    .also(photoReaders::add).surface
+                    .also(photoReaders::add)
             }
             val session = SessionConfiguration(
                 SessionConfiguration.SESSION_REGULAR,
-                listOfNotNull(input, photoSurface).map(::OutputConfiguration),
+                listOfNotNull(input, reader?.surface).map(::OutputConfiguration),
                 cameraExecutor,
-                watchSession(camera, input),
+                watchSession(camera, input, reader),
             )
             if (!mightSupport(camera, session)) return configureNext(camera)
             try {
@@ -159,17 +184,94 @@ class CameraController(
             true // HP tidak bisa ditanya; langsung dicoba saja
         }
 
-        private fun watchSession(camera: CameraDevice, input: Surface) = object : CameraCaptureSession.StateCallback() {
+        private fun watchSession(
+            camera: CameraDevice,
+            input: Surface,
+            reader: ImageReader?,
+        ) = object : CameraCaptureSession.StateCallback() {
             override fun onConfigured(session: CameraCaptureSession) = guard {
                 if (isClosing) return
                 val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD)
                 request.addTarget(input)
                 frameRate?.let { request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
                 session.setRepeatingRequest(request.build(), null, cameraHandler)
-                onMain { onReadyChanged(true) }
+                this@Connection.session = session
+                photoReader = reader
+                onMain {
+                    canTakeFullPhoto = reader != null
+                    sensorOrientation = rotationToNatural
+                    onReadyChanged(true)
+                }
             }
 
             override fun onConfigureFailed(session: CameraCaptureSession) = configureNext(camera)
+        }
+
+        // Kegagalan foto tidak lewat guard: kamera dan rekaman harus jalan terus
+        fun capturePhoto(photo: PhotoRequest) {
+            if (pendingPhoto != null) return deliver(photo, null, IllegalStateException("Foto lain belum selesai"))
+            pendingPhoto = photo
+            cameraHandler.postDelayed(photoTimeout, Config.PHOTO_TIMEOUT_MS)
+            try {
+                check(!isClosing) { "Kamera ditutup" }
+                val camera = checkNotNull(device)
+                val reader = checkNotNull(photoReader) { "Tanpa aliran foto" }
+                // Sisa foto yang terlambat tidak boleh dikira hasil ketukan ini
+                reader.acquireLatestImage()?.close()
+                reader.setOnImageAvailableListener(::receivePhoto, cameraHandler)
+                val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE)
+                request.addTarget(reader.surface)
+                frameRate?.let { request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
+                // Diputar sendiri setelah dipotong, mengikuti cara HP dipegang
+                request.set(CaptureRequest.JPEG_ORIENTATION, 0)
+                request.set(CaptureRequest.JPEG_QUALITY, Config.JPEG_QUALITY.toByte())
+                checkNotNull(session).capture(request.build(), watchPhotoFailure(photo), cameraHandler)
+            } catch (e: Exception) {
+                failPhoto(e)
+            }
+        }
+
+        private fun watchPhotoFailure(photo: PhotoRequest) = object : CameraCaptureSession.CaptureCallback() {
+            override fun onCaptureFailed(
+                session: CameraCaptureSession,
+                request: CaptureRequest,
+                failure: CaptureFailure,
+            ) {
+                if (pendingPhoto === photo) failPhoto(IllegalStateException("Foto gagal diambil (${failure.reason})"))
+            }
+        }
+
+        private fun receivePhoto(reader: ImageReader) {
+            try {
+                val jpeg = checkNotNull(reader.acquireNextImage()).use { image ->
+                    val buffer = image.planes[0].buffer
+                    ByteArray(buffer.remaining()).also(buffer::get)
+                }
+                finishPhoto(jpeg, null)
+            } catch (e: Throwable) {
+                // Termasuk OutOfMemoryError: foto tidak boleh menjatuhkan rekaman
+                failPhoto(e)
+            }
+        }
+
+        private fun failPhoto(error: Throwable) = finishPhoto(null, error)
+
+        private fun finishPhoto(jpeg: ByteArray?, error: Throwable?) {
+            val photo = pendingPhoto ?: return
+            pendingPhoto = null
+            cameraHandler.removeCallbacks(photoTimeout)
+            deliver(photo, jpeg, error)
+        }
+
+        // Foto dari koneksi lama dianggap gagal, supaya tombolnya tetap bebas lagi
+        private fun deliver(photo: PhotoRequest, jpeg: ByteArray?, error: Throwable?) {
+            context.mainExecutor.execute {
+                if (jpeg != null && current === this) {
+                    photo.onJpeg(jpeg)
+                } else {
+                    photo.onFailure(error ?: IllegalStateException("Kamera sudah diganti"))
+                }
+            }
         }
 
         // Kabar dari koneksi yang sudah dihentikan atau diganti dibuang
@@ -183,6 +285,7 @@ class CameraController(
             close()
             onMain {
                 current = null
+                canTakeFullPhoto = false
                 onReadyChanged(false)
                 onError(message)
             }

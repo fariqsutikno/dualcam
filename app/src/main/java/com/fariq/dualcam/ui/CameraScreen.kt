@@ -8,6 +8,7 @@ import android.view.SurfaceView
 import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
@@ -23,10 +24,11 @@ private const val PREVIEW_BUFFER_WIDTH_PX = 720
 // Rasio sebelum kamera melaporkan ukurannya
 private val DEFAULT_SOURCE = PixelSize(4, 3)
 
-/** Tampilan: preview seluruh sumber, garis bantu, status rekam, tombol rekam dan cek HP. */
+/** Tampilan: preview seluruh sumber, garis bantu, status rekam, tombol rekam, foto, dan cek HP. */
 class CameraScreen(context: Context) : FrameLayout(context) {
     val preview = SurfaceView(context)
     val recordButton = Button(context).apply { setText(R.string.record) }
+    val photoButton = Button(context).apply { setText(R.string.take_photo) }
     val reportButton = Button(context).apply { setText(R.string.check_device) }
     // Sengaja bukan live region: TalkBack tidak boleh membacakan durasi tiap detik
     val recordingStatus = TextView(context).apply {
@@ -53,7 +55,11 @@ class CameraScreen(context: Context) : FrameLayout(context) {
         addView(recordingStatus, LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP,
         ).apply { topMargin = STATUS_TOP_MARGIN_PX })
-        addView(recordButton, LayoutParams(
+        val shutters = LinearLayout(context).apply {
+            addView(recordButton)
+            addView(photoButton)
+        }
+        addView(shutters, LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM,
         ).apply { bottomMargin = CONTROL_MARGIN_PX })
         addView(reportButton, LayoutParams(
@@ -76,7 +82,7 @@ class CameraScreen(context: Context) : FrameLayout(context) {
     /** Layar tidak disusun ulang; hanya tulisannya yang berputar. */
     fun showHold(hold: HoldOrientation) {
         guide.hold = hold
-        for (view in listOf<View>(recordButton, reportButton, recordingStatus)) {
+        for (view in listOf<View>(recordButton, photoButton, reportButton, recordingStatus)) {
             view.rotation = hold.viewRotationDegrees.toFloat()
         }
     }

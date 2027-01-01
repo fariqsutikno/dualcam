@@ -31,6 +31,12 @@
     <string name="both_cut_short">Landscape dan portrait terpotong karena gagal di tengah rekaman</string>
     <string name="only_landscape_cut_short">Hanya landscape tersimpan, terpotong. Portrait gagal</string>
     <string name="only_portrait_cut_short">Hanya portrait tersimpan, terpotong. Landscape gagal</string>
+    <string name="take_photo">FOTO</string>
+    <string name="photos_saved">Foto landscape dan portrait tersimpan</string>
+    <string name="only_landscape_photo_saved">Hanya foto landscape tersimpan. Portrait gagal</string>
+    <string name="only_portrait_photo_saved">Hanya foto portrait tersimpan. Landscape gagal</string>
+    <string name="photo_not_saved">Foto gagal disimpan</string>
+    <string name="storage_too_low_for_photo">Memori kurang dari %1$d MB, foto tidak diambil</string>
     <string name="cause_microphone">Mikrofon tidak bisa dipakai</string>
     <string name="cause_storage">Gagal menulis ke penyimpanan</string>
     <string name="cause_landscape">Versi landscape gagal diproses</string>

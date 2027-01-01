@@ -1,0 +1,99 @@
+package com.fariq.dualcam.photo
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapRegionDecoder
+import android.graphics.Matrix
+import android.graphics.Rect
+import android.media.ExifInterface
+import android.util.Log
+import com.fariq.dualcam.HoldOrientation
+import com.fariq.dualcam.PixelSize
+import com.fariq.dualcam.gl.FramePixels
+import com.fariq.dualcam.storage.savePhoto
+import java.util.concurrent.Executors
+
+private const val LOG_TAG = "PhotoSaver"
+
+data class PhotoReport(val isLandscapeSaved: Boolean, val isPortraitSaved: Boolean)
+
+/** Memotong, memutar, dan menyimpan pasangan foto di workernya sendiri; hasilnya di thread utama. */
+class PhotoSaver(private val context: Context) {
+    fun saveJpeg(
+        jpeg: ByteArray,
+        sensorOrientation: Int,
+        hold: HoldOrientation,
+        takenAtMs: Long,
+        onSaved: (PhotoReport) -> Unit,
+    ) = savePair(takenAtMs, onSaved) { isPortrait ->
+        val decoder = openDecoder(jpeg)
+        try {
+            val stored = PixelSize(decoder.width, decoder.height)
+            val rotationToNatural = sensorOrientation + readExifRotation(jpeg)
+            decodeUpright(decoder, photoRegion(stored, rotationToNatural, hold, isPortrait))
+        } finally {
+            decoder.recycle()
+        }
+    }
+
+    /** Area yang null sudah gagal diambil. */
+    fun saveFrames(landscape: FramePixels?, portrait: FramePixels?, takenAtMs: Long, onSaved: (PhotoReport) -> Unit) =
+        savePair(takenAtMs, onSaved) { isPortrait ->
+            val frame = checkNotNull(if (isPortrait) portrait else landscape) { "Area tidak terambil" }
+            Bitmap.createBitmap(frame.size.width, frame.size.height, Bitmap.Config.ARGB_8888).apply {
+                copyPixelsFromBuffer(frame.rgba.apply { rewind() })
+            }
+        }
+
+    // Satu per satu supaya hanya satu Bitmap hasil yang hidup; satu gagal, yang lain tetap disimpan
+    private fun savePair(takenAtMs: Long, onSaved: (PhotoReport) -> Unit, createBitmap: (isPortrait: Boolean) -> Bitmap) {
+        worker.execute {
+            fun save(isPortrait: Boolean) = try {
+                val bitmap = createBitmap(isPortrait)
+                try {
+                    savePhoto(context, bitmap, takenAtMs, isPortrait)
+                } finally {
+                    bitmap.recycle()
+                }
+                true
+            } catch (e: Throwable) {
+                // Termasuk OutOfMemoryError: foto tidak boleh menjatuhkan rekaman
+                Log.e(LOG_TAG, "Gagal menyimpan foto", e)
+                false
+            }
+            val report = PhotoReport(save(isPortrait = false), save(isPortrait = true))
+            context.mainExecutor.execute { onSaved(report) }
+        }
+    }
+
+    // Pengganti newInstance tanpa isShareable baru ada di Android 12
+    @Suppress("DEPRECATION")
+    private fun openDecoder(jpeg: ByteArray) = checkNotNull(BitmapRegionDecoder.newInstance(jpeg, 0, jpeg.size, false))
+
+    // Sebagian HP menulis orientasi EXIF walaupun diminta 0
+    private fun readExifRotation(jpeg: ByteArray): Int = when (
+        ExifInterface(jpeg.inputStream()).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
+    ) {
+        ExifInterface.ORIENTATION_ROTATE_90 -> 90
+        ExifInterface.ORIENTATION_ROTATE_180 -> 180
+        ExifInterface.ORIENTATION_ROTATE_270 -> 270
+        else -> 0
+    }
+
+    private fun decodeUpright(decoder: BitmapRegionDecoder, region: PhotoRegion): Bitmap {
+        val bounds = Rect(region.left, region.top, region.left + region.width, region.top + region.height)
+        val area = checkNotNull(decoder.decodeRegion(bounds, null)) { "JPEG tidak terbaca" }
+        if (region.rotationDegrees == 0) return area
+        val rotation = Matrix().apply { postRotate(region.rotationDegrees.toFloat()) }
+        try {
+            return Bitmap.createBitmap(area, 0, 0, area.width, area.height, rotation, true)
+        } finally {
+            area.recycle()
+        }
+    }
+
+    private companion object {
+        // Seumur aplikasi: foto milik activity lama tetap selesai disimpan
+        val worker = Executors.newSingleThreadExecutor()
+    }
+}
