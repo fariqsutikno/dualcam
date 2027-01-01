@@ -4,7 +4,6 @@ import com.fariq.dualcam.Config
 import com.fariq.dualcam.PixelSize
 import kotlin.math.abs
 
-private const val NANOS_PER_SECOND = 1_000_000_000L
 // Kelonggaran untuk kamera yang melaporkan 29,97 fps
 private const val MAX_FRAME_DURATION_NS = NANOS_PER_SECOND * 1_001 / (Config.FPS * 1_000)
 private const val SHARP_MIN_SHORT_SIDE = 1920

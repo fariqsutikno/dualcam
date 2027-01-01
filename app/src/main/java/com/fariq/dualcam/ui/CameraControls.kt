@@ -15,8 +15,9 @@ import com.fariq.dualcam.settings.TimerChoice
 // Peringatan cukup sekali per aplikasi dibuka, bukan per activity
 private var isFlashWarningShown = false
 private const val CENTER_SNAP_DP = 8
+private const val CENTRE = 0.5f
 
-/** Menyambungkan tombol flash, timer, grid, Atur, zoom, EV, fokus, dan geser area. */
+/** Menyambungkan tombol flash, timer, grid, Atur, zoom, fokus, dan geser area. */
 class CameraControls(
     private val screen: CameraScreen,
     private val camera: CameraController,
@@ -34,6 +35,9 @@ class CameraControls(
     private var isPanelOpen = false
     private var dragStart = FramePosition()
     private var isHorizontalDrag = false
+    private val manualControls = ManualControls(
+        screen.exposurePanel, camera, showMessage, onTrainModeChanged = ::holdTrainFocus, onChanged = { render() },
+    )
 
     /** Bertahan selama activity hidup; kembali ke tengah saat aplikasi dibuka ulang. */
     var framePosition = FramePosition()
@@ -62,10 +66,6 @@ class CameraControls(
             render()
         }
         screen.zoomPill.onZoomPicked = ::setZoom
-        screen.exposurePanel.ruler.onStepChanged = {
-            camera.setExposureStep(it)
-            screen.exposurePanel.showExposureStep()
-        }
         screen.guide.watchPreviewGestures(
             onTap = ::tapFocus,
             onLongPress = ::lockFocus,
@@ -85,11 +85,7 @@ class CameraControls(
         features = newFeatures
         screen.zoomPill.showRange(newFeatures.zoomRange)
         setZoom(zoomRatio)
-        screen.exposurePanel.ruler.apply {
-            stepEv = newFeatures.exposureStepEv
-            steps = newFeatures.exposureSteps
-        }
-        screen.exposurePanel.showExposureStep()
+        manualControls.showFeatures(newFeatures)
         render()
     }
 
@@ -171,12 +167,24 @@ class CameraControls(
     private fun lockFocus(x: Float, y: Float) {
         val current = features ?: return
         // Tanpa AF maupun kunci pencahayaan tidak ada yang bisa dikunci
-        if (!current.canFocusOnPoint || !(current.canAutoFocus || current.canLockExposure)) return
+        val canLockExposure = current.canLockExposure && !manualControls.isManual
+        if (!current.canFocusOnPoint || !(current.canAutoFocus || canLockExposure)) return
         camera.lockFocusAt(x, y)
         isFocusLocked = true
         screen.guide.showFocus(x, y, isHeld = true)
         screen.notices.showLocked(true)
         render()
+    }
+
+    // Kereta melintas di depan fokus; lensa tidak boleh mengejarnya
+    private fun holdTrainFocus(isOn: Boolean) {
+        releaseLock()
+        screen.guide.hideFocus()
+        val distance = camera.measuredFocusDistance.takeIf { isOn && features?.canHoldFocusDistance == true }
+        camera.holdFocusDistance(distance)
+        camera.releaseFocus()
+        // Tanpa jarak yang bisa ditahan, dipakai kunci fokus biasa di tengah
+        if (isOn && distance == null) lockFocus(CENTRE, CENTRE)
     }
 
     private fun releaseLock() {
@@ -188,7 +196,8 @@ class CameraControls(
         val current = features
         screen.flashButton.apply {
             // Tanpa aliran foto penuh, foto diam diambil dari frame dan flash tidak pernah menyala
-            visibility = visibleIf(current?.hasFlash == true && (isBusyRecording || camera.canTakeFullPhoto))
+            val canFlashPhoto = camera.canTakeFullPhoto && !manualControls.isManual
+            visibility = visibleIf(current?.hasFlash == true && (isBusyRecording || canFlashPhoto))
             if (isBusyRecording) {
                 isActive = isTorchOn
                 badge = ""
@@ -225,19 +234,25 @@ class CameraControls(
         // Label berbagi tempat dengan keterangan "Terkunci"
         screen.guide.areLabelsShown = !isBusyRecording && !isFocusLocked
 
-        val hasExposure = current != null && current.exposureSteps.first < current.exposureSteps.last
+        val hasAdjustments = manualControls.render()
         val isOffCentre = framePosition != FramePosition()
-        // Saat merekam tanpa EV dan semua area di tengah, panelnya kosong
-        val hasPanel = !isBusyRecording || hasExposure || isOffCentre
+        // Saat merekam tanpa pengaturan dan semua area di tengah, panelnya kosong
+        val hasPanel = !isBusyRecording || hasAdjustments || isOffCentre
         val isPanelShown = isPanelOpen && hasPanel
         screen.adjustButton.apply {
             visibility = visibleIf(hasPanel)
-            isActive = isPanelShown
-            describe(if (isPanelShown) R.string.adjust_open else R.string.adjust_closed)
+            // Mode Kereta harus kelihatan walau panelnya tertutup
+            isActive = isPanelShown || manualControls.isTrainMode
+            describe(
+                when {
+                    isPanelShown -> R.string.adjust_open
+                    manualControls.isTrainMode -> R.string.adjust_closed_train
+                    else -> R.string.adjust_closed
+                }
+            )
         }
         screen.exposurePanel.apply {
             visibility = if (isPanelShown) View.VISIBLE else View.GONE
-            showHasExposure(hasExposure)
             showCanCenter(isOffCentre)
             (reportButton.parent as View).visibility = visibleIf(!isBusyRecording)
             (preRollButton.parent as View).visibility = visibleIf(!isBusyRecording)

@@ -5,6 +5,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.MeteringRectangle
 import android.os.Build
+import com.fariq.dualcam.Config
 import com.fariq.dualcam.PixelSize
 
 enum class FlashMode { OFF, AUTO, ON }
@@ -19,6 +20,10 @@ data class CameraFeatures(
     val canFocusOnPoint: Boolean,
     val canAutoFocus: Boolean,
     val canLockExposure: Boolean,
+    /** null berarti ISO, shutter, dan Mode Kereta tidak ditawarkan. */
+    val manual: ManualRanges?,
+    val canHoldFocusDistance: Boolean,
+    val whiteBalances: List<WhiteBalance>,
 )
 
 /** Pilihan pengguna yang bertahan melewati tutup buka kamera (lampu tidak). */
@@ -27,6 +32,20 @@ internal data class ShotSettings(
     val exposureStep: Int = 0,
     val isTorchOn: Boolean = false,
     val flashMode: FlashMode = FlashMode.OFF,
+    /** null berarti pencahayaan otomatis. */
+    val manualExposure: ManualExposure? = null,
+    val whiteBalance: WhiteBalance = WhiteBalance.AUTO,
+    /** Dioptri; null berarti fokus tidak ditahan di jarak tertentu. */
+    val heldFocusDistance: Float? = null,
+)
+
+private val AWB_MODES = mapOf(
+    WhiteBalance.AUTO to CaptureRequest.CONTROL_AWB_MODE_AUTO,
+    WhiteBalance.SUNNY to CaptureRequest.CONTROL_AWB_MODE_DAYLIGHT,
+    WhiteBalance.CLOUDY to CaptureRequest.CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,
+    WhiteBalance.SHADE to CaptureRequest.CONTROL_AWB_MODE_SHADE,
+    WhiteBalance.INCANDESCENT to CaptureRequest.CONTROL_AWB_MODE_INCANDESCENT,
+    WhiteBalance.FLUORESCENT to CaptureRequest.CONTROL_AWB_MODE_FLUORESCENT,
 )
 
 /** Titik ketukan di preview, 0..1. */
@@ -52,6 +71,19 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
         characteristics.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: intArrayOf()
     private val edgeModes = characteristics.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: intArrayOf()
 
+    private val hasManualSensor = CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR in
+        (characteristics.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf())
+    private val manualRanges = run {
+        val iso = characteristics.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
+        val shutterNs = characteristics.get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)
+        if (hasManualSensor && iso != null && shutterNs != null) {
+            ManualRanges(iso.lower..iso.upper, shutterNs.lower..shutterNs.upper)
+        } else {
+            null
+        }
+    }
+    private val awbModes = characteristics.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
+
     val features = run {
         val maxDigitalZoom = characteristics.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
         val stepEv = characteristics.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 0f
@@ -66,6 +98,11 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
             canFocusOnPoint = array != null && (hasAfRegions || hasAeRegions),
             canAutoFocus = canAutoFocus,
             canLockExposure = characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true,
+            manual = manualRanges,
+            // 0 berarti lensanya tidak bisa digerakkan
+            canHoldFocusDistance = hasManualSensor &&
+                (characteristics.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) > 0f,
+            whiteBalances = WhiteBalance.entries.filter { AWB_MODES.getValue(it) in awbModes },
         )
     }
 
@@ -105,13 +142,21 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
             settings.exposureStep.coerceIn(features.exposureSteps.first, features.exposureSteps.last),
         )
 
+        if (settings.whiteBalance in features.whiteBalances) {
+            request.set(CaptureRequest.CONTROL_AWB_MODE, AWB_MODES.getValue(settings.whiteBalance))
+        }
+
+        // Ketukan fokus mengalahkan jarak yang ditahan
+        val heldDistance = settings.heldFocusDistance.takeIf { focusPoint == null && features.canHoldFocusDistance }
         val afMode = when {
+            heldDistance != null -> CaptureRequest.CONTROL_AF_MODE_OFF
             focusPoint != null && canAutoFocus -> CaptureRequest.CONTROL_AF_MODE_AUTO
             CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO in afModes ->
                 CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO
             else -> null
         }
         afMode?.let { request.set(CaptureRequest.CONTROL_AF_MODE, it) }
+        heldDistance?.let { request.set(CaptureRequest.LENS_FOCUS_DISTANCE, it) }
         if (focusPoint != null && region != null) {
             val rect = meteringRect(focusPoint.x, focusPoint.y, sensorOrientation, stream, region)
             val regions = arrayOf(
@@ -122,16 +167,28 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
         }
         if (features.canLockExposure) request.set(CaptureRequest.CONTROL_AE_LOCK, isExposureLocked)
 
-        if (!features.hasFlash) return
+        val manual = settings.manualExposure
+        val ranges = features.manual
+        if (manual != null && ranges != null) {
+            request.set(CaptureRequest.SENSOR_SENSITIVITY, manual.iso.coerceIn(ranges.iso))
+            request.set(
+                CaptureRequest.SENSOR_EXPOSURE_TIME,
+                manual.shutterNs.coerceAtMost(longestShutterNs(Config.FPS)).coerceIn(ranges.shutterNs),
+            )
+            request.set(CaptureRequest.SENSOR_FRAME_DURATION, longestShutterNs(Config.FPS))
+        }
+
         val isFlashing = !settings.isTorchOn && flash != FlashMode.OFF
         request.set(
             CaptureRequest.CONTROL_AE_MODE,
             when {
-                !isFlashing -> CaptureRequest.CONTROL_AE_MODE_ON
+                manual != null && ranges != null -> CaptureRequest.CONTROL_AE_MODE_OFF
+                !isFlashing || !features.hasFlash -> CaptureRequest.CONTROL_AE_MODE_ON
                 flash == FlashMode.AUTO -> CaptureRequest.CONTROL_AE_MODE_ON_AUTO_FLASH
                 else -> CaptureRequest.CONTROL_AE_MODE_ON_ALWAYS_FLASH
             },
         )
+        if (!features.hasFlash) return
         request.set(
             CaptureRequest.FLASH_MODE,
             if (settings.isTorchOn) CaptureRequest.FLASH_MODE_TORCH else CaptureRequest.FLASH_MODE_OFF,

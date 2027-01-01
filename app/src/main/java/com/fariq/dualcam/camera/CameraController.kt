@@ -59,6 +59,15 @@ class CameraController(
             settings = settings.copy(flashMode = mode)
         }
 
+    val manualExposure: ManualExposure? get() = settings.manualExposure
+    val whiteBalance: WhiteBalance get() = settings.whiteBalance
+
+    /** Nilai terakhir dari frame pratinjau; null kalau HP tidak melaporkannya. */
+    @Volatile var measuredExposure: ManualExposure? = null
+        private set
+    @Volatile var measuredFocusDistance: Float? = null
+        private set
+
     /** false juga saat kamera belum siap. */
     var canTakeFullPhoto = false
         private set
@@ -96,6 +105,14 @@ class CameraController(
     fun setExposureStep(step: Int) = changeSettings(settings.copy(exposureStep = step))
 
     fun setTorch(isOn: Boolean) = changeSettings(settings.copy(isTorchOn = isOn))
+
+    /** null mengembalikan pencahayaan otomatis. */
+    fun setManualExposure(exposure: ManualExposure?) = changeSettings(settings.copy(manualExposure = exposure))
+
+    fun setWhiteBalance(whiteBalance: WhiteBalance) = changeSettings(settings.copy(whiteBalance = whiteBalance))
+
+    /** null melepas fokus ke otomatis. */
+    fun holdFocusDistance(distance: Float?) = changeSettings(settings.copy(heldFocusDistance = distance))
 
     /** [x] dan [y] 0..1 di preview. Kembali otomatis setelah beberapa detik. */
     fun focusAt(x: Float, y: Float) = postFocus(ViewPoint(x, y), shouldLock = false)
@@ -338,9 +355,17 @@ class CameraController(
                 request: CaptureRequest,
                 result: TotalCaptureResult,
             ) {
+                keepMeasured(result)
                 watchFocusLock(result)
                 watchFlashMetering(result)
             }
+        }
+
+        private fun keepMeasured(result: CaptureResult) {
+            val iso = result.get(CaptureResult.SENSOR_SENSITIVITY)
+            val shutterNs = result.get(CaptureResult.SENSOR_EXPOSURE_TIME)
+            if (iso != null && shutterNs != null) measuredExposure = ManualExposure(iso, shutterNs)
+            result.get(CaptureResult.LENS_FOCUS_DISTANCE)?.let { measuredFocusDistance = it }
         }
 
         fun startFocus(point: ViewPoint, shouldLock: Boolean) {
@@ -362,7 +387,8 @@ class CameraController(
             }
             if (shouldLock) {
                 cameraHandler.postDelayed(focusLockTimeout, FOCUS_LOCK_TIMEOUT_MS)
-            } else {
+            } else if (settings.heldFocusDistance == null) {
+                // Selama fokus ditahan, hasil ketukan juga bertahan dan tidak kembali ke jarak lama
                 cameraHandler.postDelayed(focusReturn, FOCUS_RETURN_DELAY_MS)
             }
         }
@@ -397,8 +423,9 @@ class CameraController(
         fun capturePhoto(photo: PhotoRequest) {
             if (pendingPhoto != null) return deliver(photo, null, IllegalStateException("Foto lain belum selesai"))
             pendingPhoto = photo
+            // Pengukuran flash butuh pencahayaan otomatis
             val flash = settings.flashMode.takeIf {
-                limits?.features?.hasFlash == true && !settings.isTorchOn
+                limits?.features?.hasFlash == true && !settings.isTorchOn && settings.manualExposure == null
             } ?: FlashMode.OFF
             val meteringMs = if (flash == FlashMode.OFF) 0 else FLASH_METERING_TIMEOUT_MS
             cameraHandler.postDelayed(photoTimeout, Config.PHOTO_TIMEOUT_MS + meteringMs)

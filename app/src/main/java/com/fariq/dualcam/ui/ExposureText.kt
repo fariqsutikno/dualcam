@@ -1,5 +1,6 @@
 package com.fariq.dualcam.ui
 
+import com.fariq.dualcam.camera.NANOS_PER_SECOND
 import kotlin.math.roundToInt
 
 private const val TENTHS = 10
@@ -11,3 +12,8 @@ fun formatExposure(step: Int, stepEv: Float): String {
     val sign = if (tenths > 0) "+" else ""
     return sign + String.format(INDONESIAN, "%.1f", tenths.toFloat() / TENTHS)
 }
+
+/** "1/500". Shutter di aplikasi ini tidak pernah lebih lama dari satu frame. */
+fun formatShutter(shutterNs: Long): String = "1/" + (NANOS_PER_SECOND.toDouble() / shutterNs).roundToInt()
+
+fun formatIso(iso: Int): String = "ISO $iso"

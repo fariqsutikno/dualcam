@@ -118,9 +118,7 @@ class CameraScreen(context: Context) : ViewGroup(context) {
         guide.hold = hold
         zoomPill.turnChips(degrees)
         for (view in listOf(flashButton, timerButton, gridButton, adjustButton, thumbnail, pauseButton, recordButton,
-            photoButton, exposurePanel.exposureValue, exposurePanel.centerButton, exposurePanel.reportButton,
-            exposurePanel.preRollButton,
-            countdownText)) {
+            photoButton, countdownText) + exposurePanel.rotatingViews) {
             view.turnTo(degrees)
         }
         notices.turnTo(degrees)

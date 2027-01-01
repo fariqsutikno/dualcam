@@ -16,7 +16,6 @@ import com.fariq.dualcam.Config
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private const val NANOS_PER_SECOND = 1_000_000_000.0
 private const val PIXELS_PER_MEGAPIXEL = 1_000_000.0
 
 /** minFrameDurationNs bernilai 0 berarti kamera tidak memberi tahu. */
@@ -35,7 +34,7 @@ data class CameraCapability(
 fun formatSize(size: SizeCapability): String {
     val megapixels = size.width.toLong() * size.height / PIXELS_PER_MEGAPIXEL
     val frameRate = if (size.minFrameDurationNs > 0) {
-        "${(NANOS_PER_SECOND / size.minFrameDurationNs).roundToInt()} fps"
+        "${(NANOS_PER_SECOND.toDouble() / size.minFrameDurationNs).roundToInt()} fps"
     } else {
         "fps ?"
     }
