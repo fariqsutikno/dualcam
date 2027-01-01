@@ -2,17 +2,17 @@ package com.fariq.dualcam
 
 import android.Manifest
 import android.app.AlertDialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
-import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.Surface
+import android.util.Log
+import android.view.OrientationEventListener
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager
@@ -22,17 +22,27 @@ import androidx.activity.result.contract.ActivityResultContracts
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.buildDeviceReport
 import com.fariq.dualcam.gl.RenderPipeline
+import com.fariq.dualcam.photo.PhotoReport
+import com.fariq.dualcam.photo.PhotoSaver
 import com.fariq.dualcam.record.DualRecorder
 import com.fariq.dualcam.record.RecordingSession
 import com.fariq.dualcam.record.RecordingState
 import com.fariq.dualcam.record.SaveReport
+import com.fariq.dualcam.settings.CameraSettings
+import com.fariq.dualcam.storage.LastCapture
 import com.fariq.dualcam.storage.MIN_FREE_TO_CONTINUE_BYTES
 import com.fariq.dualcam.storage.MIN_FREE_TO_START_BYTES
+import com.fariq.dualcam.storage.findLastCapture
 import com.fariq.dualcam.storage.freeVideoBytes
 import com.fariq.dualcam.storage.recoverPendingVideos
 import com.fariq.dualcam.storage.remainingRecordingSeconds
+import com.fariq.dualcam.ui.CameraControls
 import com.fariq.dualcam.ui.CameraScreen
+import com.fariq.dualcam.ui.Countdown
+import com.fariq.dualcam.ui.DISABLED_ALPHA
+import com.fariq.dualcam.ui.Shutter
 import com.fariq.dualcam.ui.chooseCauseMessage
+import com.fariq.dualcam.ui.choosePhotoMessage
 import com.fariq.dualcam.ui.chooseSaveMessage
 import com.fariq.dualcam.ui.formatDuration
 import java.util.concurrent.Executors
@@ -42,14 +52,28 @@ import kotlin.concurrent.thread
 class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var screen: CameraScreen
     private lateinit var camera: CameraController
+    private lateinit var controls: CameraControls
+    private lateinit var countdown: Countdown
+    private var lastCapture: LastCapture? = null
+    // Hanya pencarian terbaru yang boleh mengisi gambar kecil
+    private var thumbnailRequest = 0
+    // Pesan di dalam layar hanya kalau layarnya terlihat
+    private var isOnScreen = false
     private var pipeline: RenderPipeline? = null
     private lateinit var session: RecordingSession
     // Dibaca worker saat memulai; ditulis di thread utama sebelum session.start()
     private var recordingPipeline: RenderPipeline? = null
     private var isRecoveryDone = false
     private var isCameraReady = false
+    private var isTakingPhoto = false
+    private lateinit var photoSaver: PhotoSaver
     private val statusUpdates = Handler(Looper.getMainLooper())
     private var lastFreeBytes = 0L
+    private var totalBitrate = 0
+    private val statusTasks = mutableListOf<Runnable>()
+    private lateinit var orientationListener: OrientationEventListener
+    // Arah menurut sensor; baru diterapkan saat tidak merekam
+    private var sensedHold = HoldOrientation.UPRIGHT
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -62,42 +86,59 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
 
-    // Putar 180 derajat antar landscape tidak memicu callback lain
-    private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayChanged(displayId: Int) {
-            if (session.state == RecordingState.IDLE) pipeline?.flipped = isFlipped()
-        }
-
-        override fun onDisplayAdded(displayId: Int) = Unit
-        override fun onDisplayRemoved(displayId: Int) = Unit
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null)
+        orientationListener = watchOrientation()
         screen = CameraScreen(this)
         setContentView(screen)
         session = createSession()
+        photoSaver = PhotoSaver(applicationContext)
         camera = CameraController(
             this,
             onError = { message ->
                 // Kamera yang error saat merekam: simpan dulu yang sudah ada
                 session.stop()
-                toast(message)
+                tell(message)
             },
             onReadyChanged = { isReady ->
                 isCameraReady = isReady
+                if (isReady) {
+                    pipeline?.let { screen.showSource(it.sourceSize) }
+                } else {
+                    countdown.cancel()
+                    controls.forgetCameraState()
+                }
                 showRecordingState()
             },
+            onFeatures = { controls.showFeatures(it) },
         )
+        countdown = createCountdown()
+        controls = CameraControls(screen, camera, CameraSettings(this), ::tell)
         showRecordingState()
-        screen.preview.holder.setFixedSize(1280, 720)
         screen.preview.holder.addCallback(this)
-        screen.recordButton.setOnClickListener { toggleRecording() }
-        screen.reportButton.setOnClickListener { showDeviceReport() }
+        screen.recordButton.setOnClickListener { pressShutter(Shutter.RECORD) }
+        screen.photoButton.setOnClickListener { pressShutter(Shutter.PHOTO) }
+        screen.thumbnail.setOnClickListener { openLastCapture() }
+        screen.exposurePanel.reportButton.setOnClickListener { showDeviceReport() }
         if (!hasPermissions()) permissionRequest.launch(PERMISSIONS)
         recoverUnfinishedVideos()
+    }
+
+    private fun watchOrientation() = object : OrientationEventListener(this) {
+        override fun onOrientationChanged(orientation: Int) {
+            val next = nextHoldOrientation(sensedHold, orientation)
+            if (next == sensedHold) return
+            sensedHold = next
+            applyHold()
+        }
+    }
+
+    // Arah dibekukan dari STARTING sampai IDLE
+    private fun applyHold() {
+        if (session.state != RecordingState.IDLE) return
+        pipeline?.hold = sensedHold
+        screen.showHold(sensedHold)
     }
 
     private fun createSession(): RecordingSession {
@@ -111,12 +152,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 recorder::stop
             },
             onStateChanged = { state ->
-                if (state == RecordingState.STARTING) {
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-                } else if (state == RecordingState.IDLE) {
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    pipeline?.flipped = isFlipped()
-                }
+                applyHold()
+                controls.showRecording(state != RecordingState.IDLE)
                 showRecordingState()
                 if (state == RecordingState.RECORDING) startStatusUpdates() else stopStatusUpdates()
             },
@@ -132,7 +169,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 isRecoveryDone = true
                 showRecordingState()
-                if (recoveredCount > 0) toast(getString(R.string.videos_recovered, recoveredCount))
+                if (recoveredCount > 0) tell(getString(R.string.videos_recovered, recoveredCount))
+                refreshThumbnail()
             }
         }
     }
@@ -141,10 +179,45 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         // Rekaman masih bisa selesai setelah activity hancur; tampilannya sudah tidak dipakai
         if (isDestroyed) return
         val state = session.state
-        screen.recordButton.setText(if (state == RecordingState.RECORDING) R.string.stop else R.string.record)
-        screen.recordButton.isEnabled = state == RecordingState.RECORDING ||
-            (state == RecordingState.IDLE && isRecoveryDone && isCameraReady)
-        screen.reportButton.visibility = if (state == RecordingState.IDLE) View.VISIBLE else View.GONE
+        val isRecording = state == RecordingState.RECORDING
+        val counting = countdown.pending
+        screen.recordButton.isRecording = isRecording
+        screen.recordButton.contentDescription = getString(
+            when {
+                isRecording -> R.string.stop
+                counting == Shutter.RECORD -> R.string.cancel_countdown
+                else -> R.string.record
+            }
+        )
+        // STOP tidak pernah ditahan hitung mundur
+        screen.recordButton.isEnabled = isRecording || (counting != Shutter.PHOTO && canStartRecording())
+        screen.photoButton.contentDescription = getString(
+            if (counting == Shutter.PHOTO) R.string.cancel_countdown else R.string.take_photo
+        )
+        screen.photoButton.isEnabled = counting != Shutter.RECORD && isCameraReady && !isTakingPhoto &&
+            (state == RecordingState.IDLE || isRecording)
+        screen.thumbnail.isEnabled = state == RecordingState.IDLE
+        screen.thumbnail.alpha = if (screen.thumbnail.isEnabled) 1f else DISABLED_ALPHA
+    }
+
+    private fun canStartRecording() = session.state == RecordingState.IDLE && isRecoveryDone && isCameraReady
+
+    private fun createCountdown() = Countdown(
+        schedule = { task, delayMs -> statusUpdates.postDelayed(task, delayMs) },
+        unschedule = statusUpdates::removeCallbacks,
+        onSecondsLeft = { seconds ->
+            screen.countdownText.text = seconds?.toString()
+            screen.countdownText.visibility = if (seconds == null) View.GONE else View.VISIBLE
+            showRecordingState()
+        },
+    )
+
+    private fun pressShutter(shutter: Shutter) {
+        if (shutter == Shutter.RECORD && session.state != RecordingState.IDLE) return session.stop()
+        if (countdown.pending == shutter) return countdown.cancel()
+        val action = if (shutter == Shutter.RECORD) ::startRecording else ::takePhoto
+        val seconds = controls.timer.seconds
+        if (seconds == 0) action() else countdown.start(shutter, seconds, action)
     }
 
     private fun startStatusUpdates() {
@@ -153,29 +226,29 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             showRecordingStatus((SystemClock.elapsedRealtime() - startedAtMs) / MS_PER_SECOND)
         }
         repeatEvery(STORAGE_CHECK_INTERVAL_MS, ::checkStorage)
-        screen.recordingStatus.visibility = View.VISIBLE
     }
 
     private fun stopStatusUpdates() {
-        statusUpdates.removeCallbacksAndMessages(null)
-        screen.recordingStatus.visibility = View.GONE
+        // Hitung mundur foto ada di handler yang sama dan harus jalan terus
+        statusTasks.forEach(statusUpdates::removeCallbacks)
+        statusTasks.clear()
+        screen.notices.hideRecording()
     }
 
     private fun repeatEvery(intervalMs: Long, action: () -> Unit) {
-        object : Runnable {
+        val task = object : Runnable {
             override fun run() {
                 action()
                 statusUpdates.postDelayed(this, intervalMs)
             }
-        }.run()
+        }
+        statusTasks += task
+        task.run()
     }
 
     private fun showRecordingStatus(elapsedSeconds: Long) {
-        screen.recordingStatus.text = getString(
-            R.string.recording_status,
-            formatDuration(elapsedSeconds),
-            formatDuration(remainingRecordingSeconds(lastFreeBytes, Config.TOTAL_BITRATE)),
-        )
+        val remaining = formatDuration(remainingRecordingSeconds(lastFreeBytes, totalBitrate))
+        screen.notices.showRecording(formatDuration(elapsedSeconds), getString(R.string.recording_remaining, remaining))
     }
 
     // Di worker rekaman karena membaca penyimpanan; worker itu menganggur selama merekam
@@ -186,18 +259,48 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (session.state != RecordingState.RECORDING) return@runOnUiThread
                 lastFreeBytes = freeBytes
                 if (freeBytes < MIN_FREE_TO_CONTINUE_BYTES) {
-                    // Toast antre, jadi hasil simpan tetap muncul sesudahnya
-                    toast(getString(R.string.storage_full_stopped))
+                    // Pesan antre, jadi hasil simpan tetap muncul sesudahnya
+                    tell(getString(R.string.storage_full_stopped))
                     session.stop()
                 }
             }
         }
     }
 
-    // Toast terpisah untuk penyebab, karena toast dipotong dua baris
+    // Pesan terpisah untuk penyebab, karena toast dipotong dua baris
     private fun showSaveResult(report: SaveReport?, error: Throwable?) {
-        toast(getString(chooseSaveMessage(report)))
-        chooseCauseMessage(report, error)?.let { toast(getString(R.string.recording_error, getString(it))) }
+        tell(getString(chooseSaveMessage(report)))
+        chooseCauseMessage(report, error)?.let { tell(getString(R.string.recording_error, getString(it))) }
+        refreshThumbnail()
+    }
+
+    private fun refreshThumbnail() {
+        val request = ++thumbnailRequest
+        val appContext = applicationContext
+        thread(name = "last-capture") {
+            val found = findLastCapture(appContext, THUMBNAIL_SOURCE_PX)
+            runOnUiThread {
+                if (request != thumbnailRequest || isDestroyed) return@runOnUiThread
+                lastCapture = found
+                screen.thumbnail.setImageBitmap(found?.thumbnail)
+                screen.thumbnail.visibility = if (found == null) View.INVISIBLE else View.VISIBLE
+            }
+        }
+    }
+
+    private fun openLastCapture() {
+        // Membuka galeri menjeda activity, dan itu menghentikan rekaman
+        if (session.state != RecordingState.IDLE) return
+        val capture = lastCapture ?: return
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(capture.uri, capture.mimeType)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        try {
+            startActivity(view)
+        } catch (e: ActivityNotFoundException) {
+            Log.w(LOG_TAG, "Tidak ada penampil ${capture.mimeType}", e)
+            tell(getString(R.string.no_viewer_app))
+        }
     }
 
     private fun hasPermissions() =
@@ -217,8 +320,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (pipeline != null) return
-        pipeline = RenderPipeline(holder.surface, width, height).also { it.flipped = isFlipped() }
+        pipeline?.let { return it.resizePreview(width, height) }
+        pipeline = RenderPipeline(holder.surface, width, height).also { it.hold = sensedHold }
         startCamera()
     }
 
@@ -234,34 +337,69 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (hasPermissions()) camera.start(target)
     }
 
-    private fun isFlipped(): Boolean {
-        @Suppress("DEPRECATION")
-        return windowManager.defaultDisplay.rotation == Surface.ROTATION_270
-    }
-
-    private fun toggleRecording() {
-        if (session.state != RecordingState.IDLE) return session.stop()
+    private fun startRecording() {
+        if (!canStartRecording()) return
         val currentPipeline = pipeline ?: return
         if (!hasPermissions()) return permissionRequest.launch(PERMISSIONS)
         lastFreeBytes = freeVideoBytes()
         if (lastFreeBytes < MIN_FREE_TO_START_BYTES) {
-            return toast(getString(R.string.storage_too_low_to_record, MIN_FREE_TO_START_BYTES / BYTES_PER_MB))
+            return tell(getString(R.string.storage_too_low_to_record, MIN_FREE_TO_START_BYTES / BYTES_PER_MB))
         }
-        // Arah dikunci saat mulai rekam
-        currentPipeline.flipped = isFlipped()
+        totalBitrate = recordingBitrate(currentPipeline.sourceSize, currentPipeline.hold)
         recordingPipeline = currentPipeline
         session.start()
     }
 
+    private fun takePhoto() {
+        val currentPipeline = pipeline ?: return
+        if (isTakingPhoto || !isCameraReady) return
+        if (freeVideoBytes() < MIN_FREE_TO_CONTINUE_BYTES) {
+            return tell(getString(R.string.storage_too_low_for_photo, MIN_FREE_TO_CONTINUE_BYTES / BYTES_PER_MB))
+        }
+        // Arah yang sama dengan kotak di layar; selama merekam ikut dibekukan
+        val hold = currentPipeline.hold
+        val takenAtMs = System.currentTimeMillis()
+        isTakingPhoto = true
+        showRecordingState()
+        screen.blink()
+        // Foto besar menghentikan aliran sebentar, jadi selama merekam diambil dari frame
+        if (session.state == RecordingState.IDLE && camera.canTakeFullPhoto) {
+            val sensorOrientation = camera.sensorOrientation
+            camera.takePhoto(
+                onJpeg = { photoSaver.saveJpeg(it, sensorOrientation, hold, takenAtMs, ::showPhotoResult) },
+                onFailure = {
+                    Log.e(LOG_TAG, "Foto gagal", it)
+                    showPhotoResult(PhotoReport(isLandscapeSaved = false, isPortraitSaved = false))
+                },
+            )
+        } else {
+            currentPipeline.captureFrame(hold) { landscape, portrait ->
+                photoSaver.saveFrames(landscape, portrait, takenAtMs, ::showPhotoResult)
+            }
+        }
+    }
+
+    private fun showPhotoResult(report: PhotoReport) {
+        isTakingPhoto = false
+        showRecordingState()
+        // Yang berhasil cukup ditandai kedipan dan gambar kecil
+        if (!report.isLandscapeSaved || !report.isPortraitSaved) tell(getString(choosePhotoMessage(report)))
+        refreshThumbnail()
+    }
+
     private fun showDeviceReport() {
+        // Rekaman tidak boleh mulai di balik dialog, karena tombol STOP tertutup
+        countdown.cancel()
         // Cegah ketukan ganda selagi kemampuan HP dibaca
-        screen.reportButton.isEnabled = false
+        screen.exposurePanel.reportButton.isEnabled = false
         thread(name = "device-report") {
             val report = buildDeviceReport(this)
             runOnUiThread {
-                screen.reportButton.isEnabled = true
+                screen.exposurePanel.reportButton.isEnabled = true
                 // Dialog tidak boleh menutupi tombol STOP kalau rekaman sudah dimulai
                 if (isFinishing || isDestroyed || session.state != RecordingState.IDLE) return@runOnUiThread
+                // Hitung mundur bisa dimulai selagi laporan disusun
+                countdown.cancel()
                 AlertDialog.Builder(this)
                     .setTitle(R.string.device_report_title)
                     .setMessage(report)
@@ -279,29 +417,51 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
-        pipeline?.flipped = isFlipped()
+        isOnScreen = true
+        orientationListener.enable()
         startCamera()
+        refreshThumbnail()
+    }
+
+    // Di layar terbagi, kamera yang direbut aplikasi lain kembali tanpa onResume
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && isOnScreen) startCamera()
     }
 
     override fun onPause() {
+        isOnScreen = false
+        countdown.cancel()
+        screen.notices.takePending().forEach(::toast)
         session.stop()
+        orientationListener.disable()
         super.onPause()
+    }
+
+    override fun onStop() {
+        camera.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
         statusUpdates.removeCallbacksAndMessages(null)
-        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         super.onDestroy()
     }
 
+    private fun tell(message: String) = if (isOnScreen) screen.notices.show(message) else toast(message)
+
     // Context aplikasi, karena hasil rekaman bisa datang setelah activity hancur
-    private fun toast(message: String) = Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+    private fun toast(message: String) {
+        Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
+    }
 
     private companion object {
+        const val LOG_TAG = "MainActivity"
         const val DURATION_UPDATE_INTERVAL_MS = 1_000L
         const val STORAGE_CHECK_INTERVAL_MS = 2_000L
         const val MS_PER_SECOND = 1_000L
         const val BYTES_PER_MB = 1_000_000L
+        const val THUMBNAIL_SOURCE_PX = 256
         // Seumur aplikasi: pemulihan milik activity baru harus antre di belakang stop milik yang lama
         val recordingWorker = Executors.newSingleThreadExecutor()
         val PERMISSIONS = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)

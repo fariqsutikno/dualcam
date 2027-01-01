@@ -2,6 +2,7 @@ package com.fariq.dualcam.ui
 
 import com.fariq.dualcam.R
 import com.fariq.dualcam.gl.PipelineReleasedException
+import com.fariq.dualcam.photo.PhotoReport
 import com.fariq.dualcam.record.MicrophoneFailure
 import com.fariq.dualcam.record.SaveOutcome.COMPLETE
 import com.fariq.dualcam.record.SaveOutcome.CUT_SHORT
@@ -58,5 +59,13 @@ class SaveMessageTest {
     fun `tanpa error atau pipeline sudah dilepas tidak ada penyebab`() {
         assertNull(chooseCauseMessage(SaveReport(COMPLETE, COMPLETE), null))
         assertNull(chooseCauseMessage(null, PipelineReleasedException()))
+    }
+
+    @Test
+    fun `hasil foto disebut per versi`() {
+        assertEquals(R.string.photos_saved, choosePhotoMessage(PhotoReport(true, true)))
+        assertEquals(R.string.only_landscape_photo_saved, choosePhotoMessage(PhotoReport(true, false)))
+        assertEquals(R.string.only_portrait_photo_saved, choosePhotoMessage(PhotoReport(false, true)))
+        assertEquals(R.string.photo_not_saved, choosePhotoMessage(PhotoReport(false, false)))
     }
 }

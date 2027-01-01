@@ -1,0 +1,19 @@
+package com.fariq.dualcam.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class CameraSettingsTest {
+    @Test fun `timer tersimpan dibaca kembali`() {
+        assertEquals(TimerChoice.TEN, parseTimerChoice(10))
+    }
+
+    @Test fun `timer yang tidak dikenal kembali ke mati`() {
+        for (stored in listOf(null, 5, "3", true)) assertEquals(TimerChoice.OFF, parseTimerChoice(stored))
+    }
+
+    @Test fun `grid yang tidak dikenal kembali ke mati`() {
+        assertEquals(true, parseGridOn(true))
+        for (stored in listOf(null, 1, "true")) assertEquals(false, parseGridOn(stored))
+    }
+}

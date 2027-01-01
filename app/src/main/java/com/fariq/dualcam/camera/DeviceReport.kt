@@ -171,8 +171,8 @@ private fun StringBuilder.appendEncoder(codec: MediaCodecInfo) {
         return
     }
     appendLine("  Lebar maks ${video.supportedWidths.upper}, tinggi maks ${video.supportedHeights.upper}")
-    val landscape = Config.LANDSCAPE_WIDTH to Config.LANDSCAPE_HEIGHT
-    val portrait = Config.LANDSCAPE_HEIGHT to Config.LANDSCAPE_WIDTH
+    val landscape = Config.VIDEO_LONG_SIDE to Config.VIDEO_SHORT_SIDE
+    val portrait = Config.VIDEO_SHORT_SIDE to Config.VIDEO_LONG_SIDE
     for ((width, height) in listOf(landscape, portrait)) {
         val isSupported = video.areSizeAndRateSupported(width, height, Config.FPS.toDouble())
         appendLine("  ${width}x$height ${Config.FPS} fps: ${describeSupport(isSupported)}")

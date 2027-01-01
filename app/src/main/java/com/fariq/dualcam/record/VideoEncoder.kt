@@ -5,12 +5,12 @@ import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.view.Surface
 import com.fariq.dualcam.Config
+import com.fariq.dualcam.PixelSize
 import kotlin.concurrent.thread
 
 /** Encoder H.264 yang menerima gambar lewat Surface. */
 class VideoEncoder(
-    width: Int,
-    height: Int,
+    val size: PixelSize,
     bitrate: Int,
     private val writer: Mp4Writer,
     private val onFailure: (Throwable) -> Unit,
@@ -21,7 +21,7 @@ class VideoEncoder(
     @Volatile private var isStopping = false
 
     init {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, size.width, size.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, Config.FPS)

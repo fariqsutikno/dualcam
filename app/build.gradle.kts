@@ -53,13 +53,8 @@ kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
 }
 
-val cameraxVersion = "1.7.0"
-
 dependencies {
     implementation("androidx.activity:activity:1.13.1")
-    implementation("androidx.camera:camera-core:$cameraxVersion")
-    implementation("androidx.camera:camera-camera2:$cameraxVersion")
-    implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     // API-nya @UnstableApi, jadi versinya dikunci dan hanya record/Mp4Writer.kt yang mengimpornya
     implementation("androidx.media3:media3-muxer:1.11.2")
     testImplementation("junit:junit:4.13.2")
