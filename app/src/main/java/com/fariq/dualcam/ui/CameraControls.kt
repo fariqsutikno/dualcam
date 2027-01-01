@@ -1,22 +1,28 @@
 package com.fariq.dualcam.ui
 
+import android.view.HapticFeedbackConstants
 import android.view.View
+import com.fariq.dualcam.FramePosition
+import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.R
 import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.CameraFeatures
 import com.fariq.dualcam.camera.FlashMode
+import com.fariq.dualcam.dragFrames
 import com.fariq.dualcam.settings.CameraSettings
 import com.fariq.dualcam.settings.TimerChoice
 
 // Peringatan cukup sekali per aplikasi dibuka, bukan per activity
 private var isFlashWarningShown = false
+private const val CENTER_SNAP_DP = 8
 
-/** Menyambungkan tombol flash, timer, grid, Atur, zoom, EV, dan fokus ke kamera. */
+/** Menyambungkan tombol flash, timer, grid, Atur, zoom, EV, fokus, dan geser area. */
 class CameraControls(
     private val screen: CameraScreen,
     private val camera: CameraController,
     private val settings: CameraSettings,
     private val showMessage: (String) -> Unit,
+    private val onFramesMoved: (FramePosition) -> Unit,
 ) {
     private val context = screen.context
     private var features: CameraFeatures? = null
@@ -25,6 +31,12 @@ class CameraControls(
     private var zoomRatio = 1f
     private var isFocusLocked = false
     private var isPanelOpen = false
+    private var dragStart = FramePosition()
+    private var isHorizontalDrag = false
+
+    /** Bertahan selama activity hidup; kembali ke tengah saat aplikasi dibuka ulang. */
+    var framePosition = FramePosition()
+        private set
 
     val timer: TimerChoice get() = settings.timer
 
@@ -51,7 +63,14 @@ class CameraControls(
             onTap = ::tapFocus,
             onLongPress = ::lockFocus,
             onPinch = { setZoom(zoomRatio * it) },
+            onDragStart = {
+                dragStart = framePosition
+                isHorizontalDrag = it
+            },
+            onDrag = ::dragTo,
         )
+        screen.exposurePanel.centerButton.setOnClickListener { moveFrames(FramePosition()) }
+        screen.guide.onCenterRequested = { moveFrames(FramePosition()) }
         render()
     }
 
@@ -106,6 +125,27 @@ class CameraControls(
         zoomRatio = ratio.coerceIn(range)
         camera.setZoom(zoomRatio)
         screen.zoomPill.showRatio(zoomRatio)
+    }
+
+    private fun dragTo(distancePx: Float) {
+        val guide = screen.guide
+        val next = dragFrames(
+            dragStart, isHorizontalDrag, distancePx, guide.source, PixelSize(guide.width, guide.height),
+            snapDistancePx = context.dp(CENTER_SNAP_DP).toFloat(),
+        )
+        fun draggedAxis(position: FramePosition) = if (isHorizontalDrag) position.lengthwise else position.crosswise
+        if (draggedAxis(next) == 0f && draggedAxis(framePosition) != 0f) {
+            guide.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        moveFrames(next)
+    }
+
+    private fun moveFrames(position: FramePosition) {
+        val wasCentred = framePosition == FramePosition()
+        framePosition = position
+        screen.guide.framePosition = position
+        onFramesMoved(position)
+        if (wasCentred != (position == FramePosition())) render()
     }
 
     private fun tapFocus(x: Float, y: Float) {
@@ -179,8 +219,9 @@ class CameraControls(
         screen.guide.areLabelsShown = !isBusyRecording && !isFocusLocked
 
         val hasExposure = current != null && current.exposureSteps.first < current.exposureSteps.last
-        // Saat merekam tanpa EV, panelnya kosong
-        val hasPanel = !isBusyRecording || hasExposure
+        val isOffCentre = framePosition != FramePosition()
+        // Saat merekam tanpa EV dan semua area di tengah, panelnya kosong
+        val hasPanel = !isBusyRecording || hasExposure || isOffCentre
         val isPanelShown = isPanelOpen && hasPanel
         screen.adjustButton.apply {
             visibility = visibleIf(hasPanel)
@@ -190,6 +231,7 @@ class CameraControls(
         screen.exposurePanel.apply {
             visibility = if (isPanelShown) View.VISIBLE else View.GONE
             showHasExposure(hasExposure)
+            showCanCenter(isOffCentre)
             (reportButton.parent as View).visibility = visibleIf(!isBusyRecording)
         }
         screen.zoomPill.visibility = visibleIf(screen.zoomPill.hasChoices && !isPanelShown)

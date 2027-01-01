@@ -9,8 +9,9 @@ import android.os.HandlerThread
 import android.os.Process
 import android.util.Log
 import android.view.Surface
-import com.fariq.dualcam.CenterCrop
 import com.fariq.dualcam.Config
+import com.fariq.dualcam.Crop
+import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.landscapeCrop
@@ -41,6 +42,7 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     // Satu area per frame kamera, supaya render thread tidak tertahan dua pembacaan sekaligus
     private class FrameCapture(
         val hold: HoldOrientation,
+        val position: FramePosition,
         val source: PixelSize,
         val landscapeBuffer: ByteBuffer,
         val portraitBuffer: ByteBuffer,
@@ -76,6 +78,9 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
 
     /** Menentukan hasil rekaman; layar selalu digambar tegak. Jangan diubah selama merekam. */
     @Volatile var hold = HoldOrientation.UPRIGHT
+
+    /** Geseran area video dan foto; boleh diubah selagi merekam. */
+    @Volatile var framePosition = FramePosition()
 
     init {
         runBlocking {
@@ -126,9 +131,11 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         source.updateTexImage()
         if (source !== drawnTexture) return
         source.getTransformMatrix(matrix)
-        shader.draw(matrix, previewWidth, previewHeight, HoldOrientation.UPRIGHT, CenterCrop(1f, 1f))
+        shader.draw(matrix, previewWidth, previewHeight, HoldOrientation.UPRIGHT, Crop(1f, 1f))
         egl.swap(screen)
-        if (recording.isNotEmpty()) drawOutputs(frameClock.timeNs(source.timestamp, System.nanoTime()))
+        // Dibaca sekali supaya kedua video memakai posisi yang sama di satu frame
+        val position = framePosition
+        if (recording.isNotEmpty()) drawOutputs(position, frameClock.timeNs(source.timestamp, System.nanoTime()))
         capture?.let(::captureNextArea)
     }
 
@@ -136,12 +143,16 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
      * Kedua area diambil dari dua frame berurutan pada piksel asli sumber. [onCaptured] dipanggil
      * tepat sekali, di thread mana pun, dan tidak boleh menunggu apa pun; area yang gagal null.
      */
-    fun captureFrame(hold: HoldOrientation, onCaptured: (landscape: FramePixels?, portrait: FramePixels?) -> Unit) {
+    fun captureFrame(
+        hold: HoldOrientation,
+        position: FramePosition,
+        onCaptured: (landscape: FramePixels?, portrait: FramePixels?) -> Unit,
+    ) {
         val source = sourceSize
         // Dialokasikan di thread pemanggil supaya render thread tidak menunggu memori
         val request = try {
             FrameCapture(
-                hold, source,
+                hold, position, source,
                 allocatePixels(framePhotoSize(source, hold, isPortrait = false)),
                 allocatePixels(framePhotoSize(source, hold, isPortrait = true)),
                 onCaptured,
@@ -185,9 +196,9 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         val size = framePhotoSize(request.source, request.hold, isPortrait)
         val buffer = if (isPortrait) request.portraitBuffer else request.landscapeBuffer
         val crop = if (isPortrait) {
-            portraitCrop(request.source, request.hold)
+            portraitCrop(request.source, request.hold, request.position)
         } else {
-            landscapeCrop(request.source, request.hold)
+            landscapeCrop(request.source, request.hold, request.position)
         }
         withFramebuffer(size) {
             shader.draw(matrix, size.width, size.height, request.hold, crop, isFlipped = true)
@@ -236,12 +247,12 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     }
 
     // Satu tujuan yang rusak dilepas; preview dan tujuan lain jalan terus
-    private fun drawOutputs(timeNs: Long) {
+    private fun drawOutputs(position: FramePosition, timeNs: Long) {
         val targets = recording.iterator()
         for (target in targets) {
             try {
                 check(egl.makeCurrent(target.surface)) { eglFailure("eglMakeCurrent") }
-                draw(target)
+                draw(target, position)
                 check(egl.swap(target.surface, timeNs)) { eglFailure("eglSwapBuffers") }
             } catch (e: Exception) {
                 targets.remove()
@@ -253,8 +264,12 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
 
     private fun eglFailure(call: String) = "$call gagal (0x${Integer.toHexString(EGL14.eglGetError())})"
 
-    private fun draw(target: Target) {
-        val crop = if (target.isPortrait) portraitCrop(sourceSize, hold) else landscapeCrop(sourceSize, hold)
+    private fun draw(target: Target, position: FramePosition) {
+        val crop = if (target.isPortrait) {
+            portraitCrop(sourceSize, hold, position)
+        } else {
+            landscapeCrop(sourceSize, hold, position)
+        }
         shader.draw(matrix, target.size.width, target.size.height, hold, crop)
     }
 

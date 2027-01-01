@@ -2,18 +2,19 @@ package com.fariq.dualcam.gl
 
 import android.opengl.GLES11Ext
 import android.opengl.GLES20
-import com.fariq.dualcam.CenterCrop
+import com.fariq.dualcam.Crop
 import com.fariq.dualcam.HoldOrientation
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
-/** Menggambar frame kamera, diputar mengikuti cara HP dipegang dan di-crop bagian tengahnya. */
+/** Menggambar frame kamera, diputar mengikuti cara HP dipegang dan di-crop ke areanya. */
 class CameraShader {
     private val program = link(VERTEX, FRAGMENT)
     private val aPosition = GLES20.glGetAttribLocation(program, "aPosition")
     private val uMatrix = GLES20.glGetUniformLocation(program, "uMatrix")
     private val uCrop = GLES20.glGetUniformLocation(program, "uCrop")
+    private val uCropCenter = GLES20.glGetUniformLocation(program, "uCropCenter")
     private val uQuarterTurns = GLES20.glGetUniformLocation(program, "uQuarterTurns")
     private val uVerticalScale = GLES20.glGetUniformLocation(program, "uVerticalScale")
 
@@ -37,7 +38,7 @@ class CameraShader {
         width: Int,
         height: Int,
         hold: HoldOrientation,
-        crop: CenterCrop,
+        crop: Crop,
         isFlipped: Boolean = false,
     ) {
         GLES20.glViewport(0, 0, width, height)
@@ -45,6 +46,8 @@ class CameraShader {
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId)
         GLES20.glUniformMatrix4fv(uMatrix, 1, false, matrix, 0)
         GLES20.glUniform2f(uCrop, crop.across, crop.along)
+        // uv ke atas, titik tengah crop ke bawah
+        GLES20.glUniform2f(uCropCenter, crop.centerX, 1 - crop.centerY)
         GLES20.glUniform1i(uQuarterTurns, hold.viewRotationDegrees / QUARTER_TURN_DEGREES)
         GLES20.glUniform1f(uVerticalScale, if (isFlipped) -1f else 1f)
         GLES20.glEnableVertexAttribArray(aPosition)
@@ -80,6 +83,7 @@ class CameraShader {
             attribute vec2 aPosition;
             uniform mat4 uMatrix;
             uniform vec2 uCrop;
+            uniform vec2 uCropCenter;
             uniform int uQuarterTurns;
             uniform float uVerticalScale;
             varying vec2 vTex;
@@ -90,7 +94,7 @@ class CameraShader {
                 if (uQuarterTurns == 1) st = vec2(uv.y, 1.0 - uv.x);
                 else if (uQuarterTurns == 2) st = 1.0 - uv;
                 else if (uQuarterTurns == 3) st = vec2(1.0 - uv.y, uv.x);
-                st = 0.5 + (st - 0.5) * uCrop;
+                st = uCropCenter + (st - 0.5) * uCrop;
                 vTex = (uMatrix * vec4(st, 0.0, 1.0)).xy;
             }
         """

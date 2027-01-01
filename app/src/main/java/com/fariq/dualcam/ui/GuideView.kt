@@ -6,9 +6,12 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.PointF
 import android.graphics.RectF
+import android.os.Bundle
 import android.util.TypedValue
 import android.view.View
-import com.fariq.dualcam.CenterCrop
+import android.view.accessibility.AccessibilityNodeInfo
+import com.fariq.dualcam.Crop
+import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.R
@@ -34,6 +37,12 @@ class GuideView(context: Context) : View(context) {
             field = value
             invalidate()
         }
+    var framePosition = FramePosition()
+        set(value) {
+            field = value
+            invalidate()
+        }
+    var onCenterRequested: () -> Unit = {}
     var hold = HoldOrientation.UPRIGHT
         set(value) {
             field = value
@@ -71,6 +80,25 @@ class GuideView(context: Context) : View(context) {
         strokeWidth = widthPx.toFloat()
     }
 
+    init {
+        contentDescription = context.getString(R.string.preview)
+        isFocusable = true
+    }
+
+    // Menggeser lewat TalkBack tidak wajib; menengahkan cukup lewat aksi ini
+    override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+        super.onInitializeAccessibilityNodeInfo(info)
+        if (framePosition == FramePosition()) return
+        val label = context.getString(R.string.center_frames)
+        info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.action_center_frames, label))
+    }
+
+    override fun performAccessibilityAction(action: Int, arguments: Bundle?): Boolean {
+        if (action != R.id.action_center_frames) return super.performAccessibilityAction(action, arguments)
+        onCenterRequested()
+        return true
+    }
+
     fun setCovered(top: Int, bottom: Int) {
         coveredTop = top
         coveredBottom = bottom
@@ -92,8 +120,8 @@ class GuideView(context: Context) : View(context) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val lengthwise = areaOf(lengthwiseCrop(source))
-        val crosswise = areaOf(crosswiseCrop(source))
+        val lengthwise = areaOf(lengthwiseCrop(source, framePosition))
+        val crosswise = areaOf(crosswiseCrop(source, framePosition))
         canvas.save()
         canvas.clipOutRect(lengthwise)
         canvas.clipOutRect(crosswise)
@@ -107,10 +135,12 @@ class GuideView(context: Context) : View(context) {
         drawFocus(canvas)
     }
 
-    private fun areaOf(crop: CenterCrop): RectF {
+    private fun areaOf(crop: Crop): RectF {
+        val centerX = width * crop.centerX
+        val centerY = height * crop.centerY
         val halfWidth = width * crop.across / 2
         val halfHeight = height * crop.along / 2
-        return RectF(width / 2f - halfWidth, height / 2f - halfHeight, width / 2f + halfWidth, height / 2f + halfHeight)
+        return RectF(centerX - halfWidth, centerY - halfHeight, centerX + halfWidth, centerY + halfHeight)
             .apply { inset(dp(BRACKET_WIDTH_DP) / 2f, dp(BRACKET_WIDTH_DP) / 2f) }
     }
 
@@ -152,21 +182,39 @@ class GuideView(context: Context) : View(context) {
 
         // Label area memanjang: di luar area melintang, supaya tidak memotong garisnya
         val visibleTop = maxOf(lengthwise.top, coveredTop.toFloat())
-        val topBandY = (visibleTop + crosswise.top) / 2
+        val visibleBottom = minOf(lengthwise.bottom, (height - coveredBottom).toFloat())
+        // Area melintang bisa digeser sampai ke tepi; label lalu pindah ke sisi seberangnya
+        val above = crosswise.top - visibleTop
+        val below = visibleBottom - crosswise.bottom
+        val needed = if (hold.isSideways) labelWidth(lengthwiseName) else pillHeight + dp(LABEL_MARGIN_DP)
+        val isBelow = if (hold == HoldOrientation.UPSIDE_DOWN) {
+            below >= needed || below >= above
+        } else {
+            above < needed && below > above
+        }
+        val sidewaysY = if (isBelow) (crosswise.bottom + visibleBottom) / 2 else (visibleTop + crosswise.top) / 2
+        val uprightY = if (isBelow) visibleBottom - inset else visibleTop + inset
         val outer = when (hold) {
-            HoldOrientation.UPRIGHT -> PointF(lengthwise.centerX(), visibleTop + inset)
-            HoldOrientation.TOP_LEFT -> PointF(lengthwise.right - inset, topBandY)
-            HoldOrientation.UPSIDE_DOWN ->
-                PointF(lengthwise.centerX(), minOf(lengthwise.bottom, (height - coveredBottom).toFloat()) - inset)
-            HoldOrientation.TOP_RIGHT -> PointF(lengthwise.left + inset, topBandY)
+            HoldOrientation.UPRIGHT, HoldOrientation.UPSIDE_DOWN -> PointF(lengthwise.centerX(), uprightY)
+            HoldOrientation.TOP_LEFT -> PointF(lengthwise.right - inset, sidewaysY)
+            HoldOrientation.TOP_RIGHT -> PointF(lengthwise.left + inset, sidewaysY)
         }
         drawLabel(canvas, lengthwiseName, outer, Color.WHITE)
     }
 
+    private fun labelWidth(name: Int) = labelText.measureText(context.getString(name).uppercase()) +
+        2 * labelText.textSize * LABEL_PADDING_EM
+
     private fun drawLabel(canvas: Canvas, name: Int, center: PointF, textColor: Int) {
         val text = context.getString(name).uppercase()
-        val halfWidth = labelText.measureText(text) / 2 + labelText.textSize * LABEL_PADDING_EM
+        val halfWidth = labelWidth(name) / 2
         val halfHeight = labelText.textSize * LABEL_HEIGHT_EM / 2
+        // Area di ujung tidak boleh menyeret labelnya ke bawah tombol
+        val halfX = if (hold.isSideways) halfHeight else halfWidth
+        val halfY = if (hold.isSideways) halfWidth else halfHeight
+        val top = coveredTop + halfY
+        center.x = center.x.coerceIn(halfX, maxOf(halfX, width - halfX))
+        center.y = center.y.coerceIn(top, maxOf(top, height - coveredBottom - halfY))
         labelText.color = textColor
         canvas.save()
         canvas.rotate(hold.viewRotationDegrees.toFloat(), center.x, center.y)

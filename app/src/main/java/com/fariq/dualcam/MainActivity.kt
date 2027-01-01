@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             onFeatures = { controls.showFeatures(it) },
         )
         countdown = createCountdown()
-        controls = CameraControls(screen, camera, CameraSettings(this), ::tell)
+        controls = CameraControls(screen, camera, CameraSettings(this), ::tell) { pipeline?.framePosition = it }
         showRecordingState()
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { pressShutter(Shutter.RECORD) }
@@ -323,7 +323,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         pipeline?.let { return it.resizePreview(width, height) }
-        pipeline = RenderPipeline(holder.surface, width, height).also { it.hold = sensedHold }
+        pipeline = RenderPipeline(holder.surface, width, height).also {
+            it.hold = sensedHold
+            it.framePosition = controls.framePosition
+        }
         startCamera()
     }
 
@@ -360,6 +363,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         // Arah yang sama dengan kotak di layar; selama merekam ikut dibekukan
         val hold = currentPipeline.hold
+        val position = currentPipeline.framePosition
         val takenAtMs = System.currentTimeMillis()
         isCapturingPhoto = true
         unsavedPhotos++
@@ -370,7 +374,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val sensorOrientation = camera.sensorOrientation
             camera.takePhoto(
                 onJpeg = {
-                    photoSaver.saveJpeg(it, sensorOrientation, hold, takenAtMs, ::showPhotoResult)
+                    photoSaver.saveJpeg(it, sensorOrientation, hold, position, takenAtMs, ::showPhotoResult)
                     finishPhotoCapture()
                 },
                 onFailure = {
@@ -380,7 +384,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 },
             )
         } else {
-            currentPipeline.captureFrame(hold) { landscape, portrait ->
+            currentPipeline.captureFrame(hold, position) { landscape, portrait ->
                 photoSaver.saveFrames(landscape, portrait, takenAtMs, ::showPhotoResult)
                 runOnUiThread(::finishPhotoCapture)
             }

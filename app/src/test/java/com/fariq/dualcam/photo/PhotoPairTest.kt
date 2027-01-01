@@ -1,5 +1,6 @@
 package com.fariq.dualcam.photo
 
+import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.HoldOrientation.TOP_LEFT
 import com.fariq.dualcam.HoldOrientation.TOP_RIGHT
@@ -13,7 +14,7 @@ class PhotoPairTest {
     private val jpeg = PixelSize(4000, 3000)
 
     private fun region(stored: PixelSize, rotationToNatural: Int, hold: HoldOrientation, isPortrait: Boolean) =
-        photoRegion(stored, rotationToNatural, hold, isPortrait)
+        photoRegion(stored, rotationToNatural, hold, isPortrait, FramePosition())
 
     @Test
     fun `sensor 90 derajat di empat posisi`() {
@@ -39,12 +40,45 @@ class PhotoPairTest {
         assertEquals(PhotoRegion(375, 0, 2250, 4000, 270), region(PixelSize(3000, 4000), 0, TOP_LEFT, isPortrait = false))
     }
 
+    // Memanjang ke kanan badan HP, melintang ke atasnya
+    private val offCentre = FramePosition(lengthwise = 1f, crosswise = -0.5f)
+
+    @Test
+    fun `area memanjang yang digeser mengikuti putaran sensor`() {
+        fun lengthwise(stored: PixelSize, rotation: Int) =
+            photoRegion(stored, rotation, UPRIGHT, isPortrait = true, offCentre).run { left to top }
+        val upright = PixelSize(3000, 4000)
+        assertEquals(750 to 0, lengthwise(upright, 0))
+        assertEquals(0 to 0, lengthwise(jpeg, 90))
+        assertEquals(0 to 0, lengthwise(upright, 180))
+        assertEquals(0 to 750, lengthwise(jpeg, 270))
+    }
+
+    @Test
+    fun `area melintang yang digeser mengikuti putaran sensor`() {
+        fun crosswise(stored: PixelSize, rotation: Int) =
+            photoRegion(stored, rotation, UPRIGHT, isPortrait = false, offCentre).run { left to top }
+        val upright = PixelSize(3000, 4000)
+        assertEquals(0 to 578, crosswise(upright, 0))
+        assertEquals(578 to 0, crosswise(jpeg, 90))
+        assertEquals(0 to 1734, crosswise(upright, 180))
+        assertEquals(1734 to 0, crosswise(jpeg, 270))
+    }
+
+    @Test
+    fun `cara memegang HP tidak menggeser potongan`() {
+        val held = photoRegion(jpeg, 90, TOP_LEFT, isPortrait = false, offCentre)
+        val upright = photoRegion(jpeg, 90, UPRIGHT, isPortrait = true, offCentre)
+        assertEquals(upright.left to upright.top, held.left to held.top)
+    }
+
     @Test
     fun `potongan tidak pernah keluar dari gambar`() {
+        val positions = listOf(-1f, 0f, 1f).flatMap { x -> listOf(-1f, 0f, 1f).map { FramePosition(x, it) } }
         val sizes = listOf(jpeg, PixelSize(4080, 3072), PixelSize(1920, 1080), PixelSize(3001, 2999))
         for (stored in sizes) for (rotation in 0..270 step 90) for (hold in HoldOrientation.entries) {
-            for (isPortrait in listOf(false, true)) {
-                val area = photoRegion(stored, rotation, hold, isPortrait)
+            for (isPortrait in listOf(false, true)) for (position in positions) {
+                val area = photoRegion(stored, rotation, hold, isPortrait, position)
                 assert(area.left >= 0 && area.top >= 0) { "$stored $rotation $hold $area" }
                 assert(area.left + area.width <= stored.width) { "$stored $rotation $hold $area" }
                 assert(area.top + area.height <= stored.height) { "$stored $rotation $hold $area" }

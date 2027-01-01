@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.media.ExifInterface
 import android.os.Process
 import android.util.Log
+import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.gl.FramePixels
@@ -24,6 +25,7 @@ class PhotoSaver(private val context: Context) {
         jpeg: ByteArray,
         sensorOrientation: Int,
         hold: HoldOrientation,
+        position: FramePosition,
         takenAtMs: Long,
         onSaved: (PhotoReport) -> Unit,
     ) = savePair(takenAtMs, Process.THREAD_PRIORITY_DEFAULT, onSaved) { isPortrait ->
@@ -31,7 +33,7 @@ class PhotoSaver(private val context: Context) {
         try {
             val stored = PixelSize(decoder.width, decoder.height)
             val rotationToNatural = sensorOrientation + readExifRotation(jpeg)
-            decodeUpright(decoder, photoRegion(stored, rotationToNatural, hold, isPortrait))
+            decodeUpright(decoder, photoRegion(stored, rotationToNatural, hold, isPortrait, position))
         } finally {
             decoder.recycle()
         }

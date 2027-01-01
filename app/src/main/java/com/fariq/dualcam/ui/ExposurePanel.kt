@@ -15,15 +15,11 @@ private const val CORNER_DP = 24
 private const val TEXT_ROW_DP = 72
 private const val TEXT_CELL_DP = 96
 
-/** Strip "Atur": nilai EV, tautan Cek HP, dan penggaris. */
+/** Strip "Atur": nilai EV, tautan Tengahkan dan Cek HP, dan penggaris. */
 class ExposurePanel(context: Context) : LinearLayout(context) {
     val ruler = ExposureRuler(context)
-    val reportButton = context.boldText(LINK_TEXT_SP).apply {
-        setText(R.string.check_device)
-        setTextColor(ACCENT_COLOR)
-        isClickable = true
-        isFocusable = true
-    }
+    val centerButton = link(R.string.center_frames)
+    val reportButton = link(R.string.check_device)
     val exposureValue = context.boldText(VALUE_TEXT_SP).apply {
         setTextColor(ACCENT_COLOR)
         // Pembaca layar sudah mendapat nilainya dari penggaris
@@ -39,13 +35,24 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
         // Ketukan di sela kontrol tidak boleh tembus ke fokus preview
         isClickable = true
         val row = LinearLayout(context).apply { gravity = Gravity.CENTER }
-        for (view in listOf(exposureValue, reportButton)) {
+        for (view in listOf(exposureValue, centerButton, reportButton)) {
             row.addView(FrameLayout(context).apply {
                 addView(view, FrameLayout.LayoutParams(dp(TEXT_CELL_DP), dp(TOUCH_TARGET_DP), Gravity.CENTER))
             }, LayoutParams(0, dp(TEXT_ROW_DP), 1f))
         }
         addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(ruler, LayoutParams(LayoutParams.MATCH_PARENT, dp(TOUCH_TARGET_DP)))
+    }
+
+    private fun link(textRes: Int) = context.boldText(LINK_TEXT_SP).apply {
+        setText(textRes)
+        setTextColor(ACCENT_COLOR)
+        isClickable = true
+        isFocusable = true
+    }
+
+    fun showCanCenter(canCenter: Boolean) {
+        (centerButton.parent as FrameLayout).visibility = if (canCenter) VISIBLE else GONE
     }
 
     fun showExposureStep() {
