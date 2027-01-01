@@ -17,6 +17,9 @@ object Config {
     const val AUDIO_SAMPLE_RATE = 44_100
     const val AUDIO_BITRATE = 128_000
 
+    /** Semua track di kedua file; audio ditulis ke masing-masing file. */
+    const val TOTAL_BITRATE = LANDSCAPE_BITRATE + PORTRAIT_BITRATE + 2 * AUDIO_BITRATE
+
     /** Lebar area portrait dibanding lebar frame landscape. */
     const val PORTRAIT_CROP =
         (PORTRAIT_WIDTH.toFloat() / PORTRAIT_HEIGHT) / (LANDSCAPE_WIDTH.toFloat() / LANDSCAPE_HEIGHT)

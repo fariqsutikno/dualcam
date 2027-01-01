@@ -2,6 +2,9 @@
     <string name="app_name">DualCam</string>
     <string name="record">REKAM</string>
     <string name="stop">STOP</string>
+    <string name="recording_status">%1$s\nSisa %2$s</string>
+    <string name="storage_too_low_to_record">Memori kurang dari %1$d MB</string>
+    <string name="storage_full_stopped">Memori hampir penuh, rekaman dihentikan</string>
     <string name="check_device">Cek HP</string>
     <string name="device_report_title">Laporan HP</string>
     <string name="share">Bagikan</string>

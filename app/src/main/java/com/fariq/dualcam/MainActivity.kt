@@ -8,6 +8,9 @@ import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Surface
 import android.view.SurfaceHolder
@@ -23,10 +26,15 @@ import com.fariq.dualcam.record.DualRecorder
 import com.fariq.dualcam.record.RecordingSession
 import com.fariq.dualcam.record.RecordingState
 import com.fariq.dualcam.record.SaveReport
+import com.fariq.dualcam.storage.MIN_FREE_TO_CONTINUE_BYTES
+import com.fariq.dualcam.storage.MIN_FREE_TO_START_BYTES
+import com.fariq.dualcam.storage.freeVideoBytes
 import com.fariq.dualcam.storage.recoverPendingVideos
+import com.fariq.dualcam.storage.remainingRecordingSeconds
 import com.fariq.dualcam.ui.CameraScreen
 import com.fariq.dualcam.ui.chooseCauseMessage
 import com.fariq.dualcam.ui.chooseSaveMessage
+import com.fariq.dualcam.ui.formatDuration
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -40,6 +48,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var recordingPipeline: RenderPipeline? = null
     private var isRecoveryDone = false
     private var isCameraReady = false
+    private val statusUpdates = Handler(Looper.getMainLooper())
+    private var lastFreeBytes = 0L
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -108,6 +118,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     pipeline?.flipped = isFlipped()
                 }
                 showRecordingState()
+                if (state == RecordingState.RECORDING) startStatusUpdates() else stopStatusUpdates()
             },
             onFinished = ::showSaveResult,
         )
@@ -134,6 +145,53 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.recordButton.isEnabled = state == RecordingState.RECORDING ||
             (state == RecordingState.IDLE && isRecoveryDone && isCameraReady)
         screen.reportButton.visibility = if (state == RecordingState.IDLE) View.VISIBLE else View.GONE
+    }
+
+    private fun startStatusUpdates() {
+        val startedAtMs = SystemClock.elapsedRealtime()
+        repeatEvery(DURATION_UPDATE_INTERVAL_MS) {
+            showRecordingStatus((SystemClock.elapsedRealtime() - startedAtMs) / MS_PER_SECOND)
+        }
+        repeatEvery(STORAGE_CHECK_INTERVAL_MS, ::checkStorage)
+        screen.recordingStatus.visibility = View.VISIBLE
+    }
+
+    private fun stopStatusUpdates() {
+        statusUpdates.removeCallbacksAndMessages(null)
+        screen.recordingStatus.visibility = View.GONE
+    }
+
+    private fun repeatEvery(intervalMs: Long, action: () -> Unit) {
+        object : Runnable {
+            override fun run() {
+                action()
+                statusUpdates.postDelayed(this, intervalMs)
+            }
+        }.run()
+    }
+
+    private fun showRecordingStatus(elapsedSeconds: Long) {
+        screen.recordingStatus.text = getString(
+            R.string.recording_status,
+            formatDuration(elapsedSeconds),
+            formatDuration(remainingRecordingSeconds(lastFreeBytes, Config.TOTAL_BITRATE)),
+        )
+    }
+
+    // Di worker rekaman karena membaca penyimpanan; worker itu menganggur selama merekam
+    private fun checkStorage() {
+        recordingWorker.execute {
+            val freeBytes = freeVideoBytes()
+            runOnUiThread {
+                if (session.state != RecordingState.RECORDING) return@runOnUiThread
+                lastFreeBytes = freeBytes
+                if (freeBytes < MIN_FREE_TO_CONTINUE_BYTES) {
+                    // Toast antre, jadi hasil simpan tetap muncul sesudahnya
+                    toast(getString(R.string.storage_full_stopped))
+                    session.stop()
+                }
+            }
+        }
     }
 
     // Toast terpisah untuk penyebab, karena toast dipotong dua baris
@@ -185,6 +243,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (session.state != RecordingState.IDLE) return session.stop()
         val currentPipeline = pipeline ?: return
         if (!hasPermissions()) return permissionRequest.launch(PERMISSIONS)
+        lastFreeBytes = freeVideoBytes()
+        if (lastFreeBytes < MIN_FREE_TO_START_BYTES) {
+            return toast(getString(R.string.storage_too_low_to_record, MIN_FREE_TO_START_BYTES / BYTES_PER_MB))
+        }
         // Arah dikunci saat mulai rekam
         currentPipeline.flipped = isFlipped()
         recordingPipeline = currentPipeline
@@ -227,6 +289,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onDestroy() {
+        statusUpdates.removeCallbacksAndMessages(null)
         getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         super.onDestroy()
     }
@@ -235,6 +298,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun toast(message: String) = Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
 
     private companion object {
+        const val DURATION_UPDATE_INTERVAL_MS = 1_000L
+        const val STORAGE_CHECK_INTERVAL_MS = 2_000L
+        const val MS_PER_SECOND = 1_000L
+        const val BYTES_PER_MB = 1_000_000L
         // Seumur aplikasi: pemulihan milik activity baru harus antre di belakang stop milik yang lama
         val recordingWorker = Executors.newSingleThreadExecutor()
         val PERMISSIONS = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
