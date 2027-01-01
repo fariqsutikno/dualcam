@@ -173,8 +173,8 @@ private fun StringBuilder.appendEncoder(codec: MediaCodecInfo) {
     val landscape = Config.VIDEO_LONG_SIDE to Config.VIDEO_SHORT_SIDE
     val portrait = Config.VIDEO_SHORT_SIDE to Config.VIDEO_LONG_SIDE
     for ((width, height) in listOf(landscape, portrait)) {
-        val isSupported = video.areSizeAndRateSupported(width, height, Config.FPS.toDouble())
-        appendLine("  ${width}x$height ${Config.FPS} fps: ${describeSupport(isSupported)}")
+        val isSupported = video.areSizeAndRateSupported(width, height, Config.DEFAULT_FPS.toDouble())
+        appendLine("  ${width}x$height ${Config.DEFAULT_FPS} fps: ${describeSupport(isSupported)}")
     }
     appendLine("  maxSupportedInstances: ${capabilities.maxSupportedInstances}")
 }

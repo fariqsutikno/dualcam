@@ -23,11 +23,13 @@ import com.fariq.dualcam.gl.RenderPipeline
 import com.fariq.dualcam.photo.PhotoReport
 import com.fariq.dualcam.photo.PhotoSaver
 import com.fariq.dualcam.record.DualRecorder
+import com.fariq.dualcam.record.EncoderRejected
 import com.fariq.dualcam.record.RecordingClock
 import com.fariq.dualcam.record.RecordingSession
 import com.fariq.dualcam.record.RecordingState
 import com.fariq.dualcam.record.SaveReport
 import com.fariq.dualcam.record.Standby
+import com.fariq.dualcam.record.encodableFps
 import com.fariq.dualcam.settings.CameraSettings
 import com.fariq.dualcam.storage.MIN_FREE_TO_CONTINUE_BYTES
 import com.fariq.dualcam.storage.MIN_FREE_TO_START_BYTES
@@ -62,6 +64,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var session: RecordingSession
     // Dibaca worker saat memulai; ditulis di thread utama sebelum session.start()
     private var recordingPipeline: RenderPipeline? = null
+    private var recordingFps = Config.DEFAULT_FPS
     // Baru tiap REKAM, jadi rekaman selalu mulai tanpa jeda
     private var recordingClock = RecordingClock()
     private var recordingStartedNs = 0L
@@ -118,11 +121,15 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 }
                 showRecordingState()
             },
-            onFeatures = { controls.showFeatures(it) },
+            onFeatures = { features ->
+                val source = checkNotNull(pipeline).sourceSize
+                controls.showFeatures(features.copy(frameRates = encodableFps(source, features.frameRates)))
+            },
+            onFpsRejected = { controls.fallBackFps() },
         )
         countdown = createCountdown()
         controls = CameraControls(
-            screen, camera, CameraSettings(this), ::tell, onPreRollChanged = ::updateStandby,
+            screen, camera, CameraSettings(this), ::tell, onStandbyTargetChanged = ::updateStandby,
         ) { pipeline?.framePosition = it }
         showRecordingState()
         screen.preview.holder.addCallback(this)
@@ -163,7 +170,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                     if (recorder.takeOver(onFailure)) recorder else null.also { recorder.stop() }
                 }
                 val recorder = prepared?.also { it.record() }
-                    ?: DualRecorder(appContext, checkNotNull(recordingPipeline), recordingClock, onFailure).also {
+                    ?: DualRecorder(
+                        appContext, checkNotNull(recordingPipeline), recordingFps, recordingClock, onFailure,
+                    ).also {
                         it.record()
                         it.start()
                     }
@@ -177,6 +186,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             },
             onFinished = { report, error ->
                 showSaveResult(report, error)
+                if (error is EncoderRejected) controls.fallBackFps()
                 standby.retry()
                 updateStandby()
             },
@@ -184,7 +194,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     /** Semua yang menentukan encoder siaga. */
-    private data class StandbyTarget(val pipeline: RenderPipeline, val source: PixelSize, val hold: HoldOrientation)
+    private data class StandbyTarget(
+        val pipeline: RenderPipeline,
+        val source: PixelSize,
+        val hold: HoldOrientation,
+        val fps: Int,
+    )
 
     private fun createStandby(): Standby<StandbyTarget, DualRecorder> {
         val appContext = applicationContext
@@ -194,13 +209,18 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             schedule = { task, delayMs -> statusUpdates.postDelayed(task, delayMs) },
             unschedule = statusUpdates::removeCallbacks,
             startRecorder = { target, clock, onFailure ->
-                DualRecorder(appContext, target.pipeline, clock, onFailure).also { it.start() }
+                DualRecorder(appContext, target.pipeline, target.fps, clock, onFailure).also { it.start() }
             },
             stopRecorder = { it.stop() },
             onRunningChanged = { screen.notices.showStandby(it) },
             onFailure = {
                 Log.e(LOG_TAG, "Siaga gagal", it)
-                tell(getString(R.string.pre_roll_unavailable))
+                if (it is EncoderRejected && controls.fallBackFps()) {
+                    standby.retry()
+                    updateStandby()
+                } else {
+                    tell(getString(R.string.pre_roll_unavailable))
+                }
             },
         )
     }
@@ -208,7 +228,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun updateStandby() {
         val isWanted = controls.isPreRollOn && isOnScreen && hasPermissions() && isCameraReady &&
             isRecoveryDone && session.state == RecordingState.IDLE
-        standby.update(pipeline?.takeIf { isWanted }?.let { StandbyTarget(it, it.sourceSize, it.hold) })
+        standby.update(pipeline?.takeIf { isWanted }?.let { StandbyTarget(it, it.sourceSize, it.hold, controls.fps) })
     }
 
     // Antre di worker yang sama dengan rekaman, supaya file yang sedang direkam tidak ikut dipulihkan
@@ -410,7 +430,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (lastFreeBytes < MIN_FREE_TO_START_BYTES) {
             return tell(getString(R.string.storage_too_low_to_record, MIN_FREE_TO_START_BYTES / BYTES_PER_MB))
         }
-        totalBitrate = recordingBitrate(currentPipeline.sourceSize, currentPipeline.hold)
+        recordingFps = controls.fps
+        totalBitrate = recordingBitrate(currentPipeline.sourceSize, currentPipeline.hold, recordingFps)
         recordingPipeline = currentPipeline
         // Harus sebelum session.start(), yang membuat siaga tidak diinginkan lagi dan membuangnya
         recordingClock = standby.handOver() ?: RecordingClock()

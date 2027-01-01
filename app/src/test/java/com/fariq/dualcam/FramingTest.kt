@@ -38,19 +38,19 @@ class FramingTest {
 
     @Test
     fun `video memanjang selalu 1080p`() {
-        val landscape = videoSize(fullHd, isPortrait = false, HoldOrientation.TOP_RIGHT)
-        val portrait = videoSize(fullHd, isPortrait = true, HoldOrientation.UPRIGHT)
+        val landscape = videoSize(fullHd, isPortrait = false, HoldOrientation.TOP_RIGHT, fps = 30)
+        val portrait = videoSize(fullHd, isPortrait = true, HoldOrientation.UPRIGHT, fps = 30)
         assertEquals(PixelSize(1920, 1080) to 16_000_000, landscape.pixels to landscape.bitrate)
         assertEquals(PixelSize(1080, 1920) to 16_000_000, portrait.pixels to portrait.bitrate)
     }
 
     @Test
     fun `video melintang 1080p hanya kalau sisi pendek sumber cukup, dengan cadangan kecil`() {
-        val sharp = videoSize(fourByThree, isPortrait = true, HoldOrientation.TOP_LEFT)
+        val sharp = videoSize(fourByThree, isPortrait = true, HoldOrientation.TOP_LEFT, fps = 30)
         assertEquals(PixelSize(1080, 1920) to 10_000_000, sharp.pixels to sharp.bitrate)
         assertEquals(PixelSize(608, 1080), sharp.fallback?.pixels)
 
-        val compact = videoSize(fullHd, isPortrait = false, HoldOrientation.UPRIGHT)
+        val compact = videoSize(fullHd, isPortrait = false, HoldOrientation.UPRIGHT, fps = 30)
         assertEquals(PixelSize(1080, 608) to 5_000_000, compact.pixels to compact.bitrate)
         assertEquals(null, compact.fallback)
     }
@@ -58,8 +58,8 @@ class FramingTest {
     @Test
     fun `bitrate rekaman mengikuti sumber`() {
         val audio = 2 * Config.AUDIO_BITRATE
-        assertEquals(26_000_000 + audio, recordingBitrate(fourByThree, HoldOrientation.UPRIGHT))
-        assertEquals(21_000_000 + audio, recordingBitrate(fullHd, HoldOrientation.UPRIGHT))
+        assertEquals(26_000_000 + audio, recordingBitrate(fourByThree, HoldOrientation.UPRIGHT, fps = 30))
+        assertEquals(21_000_000 + audio, recordingBitrate(fullHd, HoldOrientation.UPRIGHT, fps = 30))
     }
 
     @Test
@@ -115,4 +115,13 @@ class FramingTest {
     // Crop dinyatakan di sumbu HP: melintang = sisi pendek sumber, memanjang = sisi panjang
     private fun cutPixels(source: PixelSize, crop: Crop) =
         PixelSize((source.height * crop.across).roundToInt(), (source.width * crop.along).roundToInt())
+
+    @Test
+    fun `60 fps memakai satu setengah kali bitrate, juga di ukuran cadangan`() {
+        val normal = videoSize(PixelSize(2560, 1920), isPortrait = false, HoldOrientation.UPRIGHT, fps = 25)
+        val fast = videoSize(PixelSize(2560, 1920), isPortrait = false, HoldOrientation.UPRIGHT, fps = 60)
+        assertEquals(10_000_000, normal.bitrate)
+        assertEquals(15_000_000, fast.bitrate)
+        assertEquals(7_500_000, fast.fallback?.bitrate)
+    }
 }

@@ -22,4 +22,10 @@ class CameraSettingsTest {
         assertEquals(true, parsePreRollOn(true))
         for (stored in listOf(null, 1, "true")) assertEquals(false, parsePreRollOn(stored))
     }
+
+    @Test
+    fun `fps yang tidak dikenal kembali ke 30`() {
+        assertEquals(60, parseFps(60))
+        for (stored in listOf(null, 15, "60", true)) assertEquals(30, parseFps(stored))
+    }
 }

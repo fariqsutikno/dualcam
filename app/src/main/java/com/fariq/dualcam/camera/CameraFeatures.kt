@@ -5,6 +5,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CaptureRequest
 import android.hardware.camera2.params.MeteringRectangle
 import android.os.Build
+import android.util.Range
 import com.fariq.dualcam.Config
 import com.fariq.dualcam.PixelSize
 
@@ -24,6 +25,8 @@ data class CameraFeatures(
     val manual: ManualRanges?,
     val canHoldFocusDistance: Boolean,
     val whiteBalances: List<WhiteBalance>,
+    /** Baru diketahui setelah ukuran sumber dipilih. */
+    val frameRates: List<Int> = listOf(Config.DEFAULT_FPS),
 )
 
 /** Pilihan pengguna yang bertahan melewati tutup buka kamera (lampu tidak). */
@@ -37,6 +40,7 @@ internal data class ShotSettings(
     val whiteBalance: WhiteBalance = WhiteBalance.AUTO,
     /** Dioptri; null berarti fokus tidak ditahan di jarak tertentu. */
     val heldFocusDistance: Float? = null,
+    val fps: Int = Config.DEFAULT_FPS,
 )
 
 private val AWB_MODES = mapOf(
@@ -82,6 +86,8 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
             null
         }
     }
+    val fixedFrameRates = characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)
+        .orEmpty().filter { it.lower == it.upper }.map { it.upper }
     private val awbModes = characteristics.get(CameraCharacteristics.CONTROL_AWB_AVAILABLE_MODES) ?: intArrayOf()
 
     val features = run {
@@ -126,6 +132,10 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
         flash: FlashMode,
     ) {
         val zoomRatio = settings.zoomRatio.coerceIn(features.zoomRange)
+        // Kalau tidak dilaporkan, laju frame dibiarkan diatur kamera
+        if (settings.fps in fixedFrameRates) {
+            request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, Range(settings.fps, settings.fps))
+        }
         var region = array?.let { ArrayRect(0, 0, it.width, it.height) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && zoomRatioRange != null) {
             request.set(CaptureRequest.CONTROL_ZOOM_RATIO, zoomRatio)
@@ -173,9 +183,9 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
             request.set(CaptureRequest.SENSOR_SENSITIVITY, manual.iso.coerceIn(ranges.iso))
             request.set(
                 CaptureRequest.SENSOR_EXPOSURE_TIME,
-                manual.shutterNs.coerceAtMost(longestShutterNs(Config.FPS)).coerceIn(ranges.shutterNs),
+                manual.shutterNs.coerceAtMost(longestShutterNs(settings.fps)).coerceIn(ranges.shutterNs),
             )
-            request.set(CaptureRequest.SENSOR_FRAME_DURATION, longestShutterNs(Config.FPS))
+            request.set(CaptureRequest.SENSOR_FRAME_DURATION, longestShutterNs(settings.fps))
         }
 
         val isFlashing = !settings.isTorchOn && flash != FlashMode.OFF

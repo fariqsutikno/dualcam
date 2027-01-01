@@ -77,9 +77,11 @@ fun dragFrames(
     }
 }
 
-fun videoSize(source: PixelSize, isPortrait: Boolean, hold: HoldOrientation): VideoSize {
+fun videoSize(source: PixelSize, isPortrait: Boolean, hold: HoldOrientation, fps: Int): VideoSize {
     fun size(longSide: Int, shortSide: Int, bitrate: Int, fallback: VideoSize? = null) = VideoSize(
-        if (isPortrait) PixelSize(shortSide, longSide) else PixelSize(longSide, shortSide), bitrate, fallback,
+        if (isPortrait) PixelSize(shortSide, longSide) else PixelSize(longSide, shortSide),
+        if (fps >= Config.HIGH_FPS) bitrate / 100 * Config.HIGH_FPS_BITRATE_PERCENT else bitrate,
+        fallback,
     )
     if (isPortrait != hold.isSideways) {
         return size(Config.VIDEO_LONG_SIDE, Config.VIDEO_SHORT_SIDE, Config.LENGTHWISE_BITRATE)
@@ -91,7 +93,7 @@ fun videoSize(source: PixelSize, isPortrait: Boolean, hold: HoldOrientation): Vi
 }
 
 /** Semua track di kedua file; audio ditulis ke masing-masing file. */
-fun recordingBitrate(source: PixelSize, hold: HoldOrientation): Int =
-    videoSize(source, isPortrait = false, hold).bitrate +
-        videoSize(source, isPortrait = true, hold).bitrate +
+fun recordingBitrate(source: PixelSize, hold: HoldOrientation, fps: Int): Int =
+    videoSize(source, isPortrait = false, hold, fps).bitrate +
+        videoSize(source, isPortrait = true, hold, fps).bitrate +
         2 * Config.AUDIO_BITRATE

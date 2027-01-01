@@ -9,6 +9,7 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.fariq.dualcam.Config
 import com.fariq.dualcam.R
 import com.fariq.dualcam.camera.WhiteBalance
 
@@ -30,6 +31,7 @@ enum class Adjustment(val labelRes: Int) {
     ISO(R.string.adjust_iso),
     SHUTTER(R.string.adjust_shutter),
     WHITE_BALANCE(R.string.adjust_white_balance),
+    FPS(R.string.adjust_fps),
 }
 
 private val WHITE_BALANCE_LABELS = mapOf(
@@ -61,12 +63,20 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
     private val whiteBalanceChips = WhiteBalance.entries.associateWith { choice ->
         link(WHITE_BALANCE_LABELS.getValue(choice)).apply { setOnClickListener { onWhiteBalancePicked(choice) } }
     }
+    var onFpsPicked: (Int) -> Unit = {}
+    private val fpsChips = Config.FPS_CHOICES.associateWith { fps ->
+        link(R.string.adjust_fps).apply {
+            text = fps.toString()
+            setOnClickListener { onFpsPicked(fps) }
+        }
+    }
     private val adjustmentRow = chipRow(adjustmentChips.values + trainButton, ADJUSTMENT_CHIP_DP)
     private val whiteBalanceRow = chipRow(whiteBalanceChips.values, VALUE_CHIP_DP)
+    private val fpsRow = chipRow(fpsChips.values, VALUE_CHIP_DP)
 
     /** Isinya ikut berputar mengikuti cara HP dipegang. */
     val rotatingViews: List<View> = listOf(rulerValue, centerButton, preRollButton, reportButton, trainButton) +
-        adjustmentChips.values + whiteBalanceChips.values
+        adjustmentChips.values + whiteBalanceChips.values + fpsChips.values
 
     init {
         orientation = VERTICAL
@@ -86,6 +96,7 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
         addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(adjustmentRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(whiteBalanceRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(fpsRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(ruler, LayoutParams(LayoutParams.MATCH_PARENT, dp(TOUCH_TARGET_DP)))
     }
 
@@ -148,6 +159,17 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
                 if (choice == chosen) R.string.white_balance_chosen else R.string.white_balance_choice,
                 context.getString(WHITE_BALANCE_LABELS.getValue(choice)).replace('\n', ' '),
             )
+        }
+    }
+
+    /** [chosen] null menyembunyikan deretannya. */
+    fun showFpsChoices(offered: List<Int>, chosen: Int?) {
+        fpsRow.visibility = if (chosen == null) GONE else VISIBLE
+        for ((fps, chip) in fpsChips) {
+            chip.showCell(fps in offered)
+            chip.showSelected(fps == chosen, Color.WHITE)
+            chip.contentDescription =
+                context.getString(if (fps == chosen) R.string.fps_chosen else R.string.fps_choice, fps)
         }
     }
 

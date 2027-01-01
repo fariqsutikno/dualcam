@@ -19,7 +19,6 @@ import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
 import android.util.Log
-import android.util.Range
 import android.view.Surface
 import com.fariq.dualcam.Config
 import com.fariq.dualcam.PixelSize
@@ -44,6 +43,7 @@ class CameraController(
     private val onError: (String) -> Unit,
     private val onReadyChanged: (isReady: Boolean) -> Unit,
     private val onFeatures: (CameraFeatures) -> Unit,
+    private val onFpsRejected: () -> Unit,
 ) {
     private val cameraManager = context.getSystemService(CameraManager::class.java)
     private val cameraHandler = Handler(cameraThread.looper)
@@ -59,6 +59,7 @@ class CameraController(
             settings = settings.copy(flashMode = mode)
         }
 
+    val fps: Int get() = settings.fps
     val manualExposure: ManualExposure? get() = settings.manualExposure
     val whiteBalance: WhiteBalance get() = settings.whiteBalance
 
@@ -105,6 +106,8 @@ class CameraController(
     fun setExposureStep(step: Int) = changeSettings(settings.copy(exposureStep = step))
 
     fun setTorch(isOn: Boolean) = changeSettings(settings.copy(isTorchOn = isOn))
+
+    fun setFps(fps: Int) = changeSettings(settings.copy(fps = fps))
 
     /** null mengembalikan pencahayaan otomatis. */
     fun setManualExposure(exposure: ManualExposure?) = changeSettings(settings.copy(manualExposure = exposure))
@@ -160,7 +163,7 @@ class CameraController(
         private val inputs = mutableListOf<Surface>()
         private val photoReaders = mutableListOf<ImageReader>()
         private var candidates: Iterator<SessionSizes> = emptyList<SessionSizes>().iterator()
-        private var frameRate: Range<Int>? = null
+        private var streamDurations = emptyMap<PixelSize, Long>()
         private var limits: CameraLimits? = null
         private var streamInput: Surface? = null
         private var streamSize = PixelSize(0, 0)
@@ -235,9 +238,7 @@ class CameraController(
                 map.getOutputSizes(ImageFormat.JPEG), map.getHighResolutionOutputSizes(ImageFormat.JPEG),
             ).flatMap { it.orEmpty().toList() }.map { PixelSize(it.width, it.height) }
             candidates = rankSessions(streams, jpegSizes).iterator()
-            frameRate = Range(Config.FPS, Config.FPS).takeIf {
-                it in characteristics.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES).orEmpty()
-            }
+            streamDurations = streams.associate { it.size to it.minFrameDurationNs }
             limits = CameraLimits(characteristics)
         }
 
@@ -293,7 +294,8 @@ class CameraController(
                 onMain {
                     canTakeFullPhoto = reader != null
                     sensorOrientation = limits.sensorOrientation
-                    onFeatures(limits.features)
+                    val frameRates = selectableFps(limits.fixedFrameRates, streamDurations[stream] ?: 0)
+                    onFeatures(limits.features.copy(frameRates = frameRates))
                     onReadyChanged(true)
                 }
             }
@@ -302,13 +304,16 @@ class CameraController(
         }
 
         // Satu-satunya penyusun request, supaya zoom, EV, fokus, kunci, dan lampu tidak saling menimpa
-        private fun buildRequest(template: Int, target: Surface): CaptureRequest.Builder {
+        private fun buildRequest(
+            template: Int,
+            target: Surface,
+            shot: ShotSettings = settings,
+        ): CaptureRequest.Builder {
             val request = checkNotNull(device).createCaptureRequest(template)
             request.addTarget(target)
-            frameRate?.let { request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, it) }
             checkNotNull(limits).applyTo(
                 request,
-                settings,
+                shot,
                 streamSize,
                 focus?.point,
                 focus?.isExposureLocked == true,
@@ -317,11 +322,23 @@ class CameraController(
             return request
         }
 
-        private fun buildStreamRequest() = buildRequest(CameraDevice.TEMPLATE_RECORD, checkNotNull(streamInput))
-            .also { checkNotNull(limits).favorFrameRate(it) }
+        private fun buildStreamRequest(shot: ShotSettings = settings) =
+            buildRequest(CameraDevice.TEMPLATE_RECORD, checkNotNull(streamInput), shot)
+                .also { checkNotNull(limits).favorFrameRate(it) }
 
         private fun startStream() {
-            checkNotNull(session).setRepeatingRequest(buildStreamRequest().build(), watchStream, cameraHandler)
+            try {
+                repeatStream(settings)
+            } catch (e: IllegalArgumentException) {
+                if (settings.fps == Config.DEFAULT_FPS) throw e
+                Log.w(LOG_TAG, "Kamera menolak ${settings.fps} fps", e)
+                repeatStream(settings.copy(fps = Config.DEFAULT_FPS))
+                onMain(onFpsRejected)
+            }
+        }
+
+        private fun repeatStream(shot: ShotSettings) {
+            checkNotNull(session).setRepeatingRequest(buildStreamRequest(shot).build(), watchStream, cameraHandler)
         }
 
         // Perubahan kontrol yang ditolak tidak boleh menghentikan rekaman; kamera yang benar-benar

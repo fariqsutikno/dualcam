@@ -51,4 +51,13 @@ class CaptureSizeTest {
             rankSessions(fast(sharp, fullHd), listOf(jpeg)),
         )
     }
+
+    @Test
+    fun `fps yang ditawarkan harus rentang tetap dan sanggup dijalankan ukuran sumber`() {
+        assertEquals(listOf(24, 30), selectableFps(listOf(15, 24, 30, 60), FAST_NS))
+        assertEquals(listOf(30, 60), selectableFps(listOf(30, 60), 16_666_666L))
+        assertEquals(listOf(30, 60), selectableFps(listOf(30, 60), 0L))
+        // 30 selalu ada, walau HP tidak melaporkannya
+        assertEquals(listOf(30), selectableFps(emptyList(), FAST_NS))
+    }
 }

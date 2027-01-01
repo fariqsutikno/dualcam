@@ -2,6 +2,7 @@ package com.fariq.dualcam.ui
 
 import android.view.HapticFeedbackConstants
 import android.view.View
+import com.fariq.dualcam.Config
 import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.R
@@ -23,7 +24,7 @@ class CameraControls(
     private val camera: CameraController,
     private val settings: CameraSettings,
     private val showMessage: (String) -> Unit,
-    private val onPreRollChanged: () -> Unit,
+    private val onStandbyTargetChanged: () -> Unit,
     private val onFramesMoved: (FramePosition) -> Unit,
 ) {
     private val context = screen.context
@@ -36,7 +37,8 @@ class CameraControls(
     private var dragStart = FramePosition()
     private var isHorizontalDrag = false
     private val manualControls = ManualControls(
-        screen.exposurePanel, camera, showMessage, onTrainModeChanged = ::holdTrainFocus, onChanged = { render() },
+        screen.exposurePanel, camera, showMessage, onTrainModeChanged = ::holdTrainFocus, onFpsPicked = ::applyFps,
+        onChanged = { render() },
     )
 
     /** Bertahan selama activity hidup; kembali ke tengah saat aplikasi dibuka ulang. */
@@ -45,8 +47,10 @@ class CameraControls(
 
     val timer: TimerChoice get() = settings.timer
     val isPreRollOn: Boolean get() = settings.isPreRollOn
+    val fps: Int get() = settings.fps
 
     init {
+        camera.setFps(settings.fps)
         screen.flashButton.setOnClickListener { toggleFlash() }
         screen.timerButton.setOnClickListener {
             settings.timer = TimerChoice.entries[(settings.timer.ordinal + 1) % TimerChoice.entries.size]
@@ -59,7 +63,7 @@ class CameraControls(
         screen.exposurePanel.preRollButton.setOnClickListener {
             settings.isPreRollOn = !settings.isPreRollOn
             render()
-            onPreRollChanged()
+            onStandbyTargetChanged()
         }
         screen.adjustButton.setOnClickListener {
             isPanelOpen = !isPanelOpen
@@ -86,7 +90,26 @@ class CameraControls(
         screen.zoomPill.showRange(newFeatures.zoomRange)
         setZoom(zoomRatio)
         manualControls.showFeatures(newFeatures)
+        // Pilihan tersimpan bisa berasal dari sebelum kamera atau encoder berubah
+        if (settings.fps !in newFeatures.frameRates) fallBackFps()
         render()
+    }
+
+    /** Kamera atau encoder menolak fps terpilih. @return false kalau sudah di bawaan. */
+    fun fallBackFps(): Boolean {
+        val rejected = settings.fps
+        if (rejected == Config.DEFAULT_FPS) return false
+        applyFps(Config.DEFAULT_FPS)
+        showMessage(context.getString(R.string.fps_unavailable, rejected, Config.DEFAULT_FPS))
+        return true
+    }
+
+    private fun applyFps(fps: Int) {
+        settings.fps = fps
+        camera.setFps(fps)
+        manualControls.limitShutterToFrame()
+        render()
+        onStandbyTargetChanged()
     }
 
     /** Kamera tertutup: lampu dan kunci tidak bertahan. */
@@ -234,7 +257,7 @@ class CameraControls(
         // Label berbagi tempat dengan keterangan "Terkunci"
         screen.guide.areLabelsShown = !isBusyRecording && !isFocusLocked
 
-        val hasAdjustments = manualControls.render()
+        val hasAdjustments = manualControls.render(isBusyRecording)
         val isOffCentre = framePosition != FramePosition()
         // Saat merekam tanpa pengaturan dan semua area di tengah, panelnya kosong
         val hasPanel = !isBusyRecording || hasAdjustments || isOffCentre

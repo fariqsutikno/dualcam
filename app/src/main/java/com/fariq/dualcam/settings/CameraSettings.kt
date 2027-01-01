@@ -1,6 +1,7 @@
 package com.fariq.dualcam.settings
 
 import android.content.Context
+import com.fariq.dualcam.Config
 
 enum class TimerChoice(val seconds: Int) { OFF(0), THREE(3), TEN(10) }
 
@@ -11,7 +12,9 @@ fun parseGridOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
 fun parsePreRollOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
-/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, dan rekam mundur yang disimpan. */
+fun parseFps(stored: Any?): Int = Config.FPS_CHOICES.firstOrNull { it == stored } ?: Config.DEFAULT_FPS
+
+/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, rekam mundur, dan fps yang disimpan. */
 class CameraSettings(context: Context) {
     private val preferences = context.getSharedPreferences("camera", Context.MODE_PRIVATE)
 
@@ -28,7 +31,12 @@ class CameraSettings(context: Context) {
         get() = parsePreRollOn(preferences.all[KEY_PRE_ROLL])
         set(value) = preferences.edit().putBoolean(KEY_PRE_ROLL, value).apply()
 
+    var fps: Int
+        get() = parseFps(preferences.all[KEY_FPS])
+        set(value) = preferences.edit().putInt(KEY_FPS, value).apply()
+
     private companion object {
+        const val KEY_FPS = "fps"
         const val KEY_PRE_ROLL = "pre_roll"
         const val KEY_GRID = "grid"
         const val KEY_TIMER = "timer_seconds"

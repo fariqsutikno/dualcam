@@ -4,8 +4,6 @@ import com.fariq.dualcam.Config
 import com.fariq.dualcam.PixelSize
 import kotlin.math.abs
 
-// Kelonggaran untuk kamera yang melaporkan 29,97 fps
-private const val MAX_FRAME_DURATION_NS = NANOS_PER_SECOND * 1_001 / (Config.FPS * 1_000)
 private const val SHARP_MIN_SHORT_SIDE = 1920
 private val MAX_STREAM = PixelSize(3840, 2160)
 private val FALLBACK_STREAM = PixelSize(1920, 1080)
@@ -20,10 +18,22 @@ data class StreamSize(val size: PixelSize, val minFrameDurationNs: Long)
 /** Satu kombinasi sesi kamera; [photo] null berarti tanpa aliran foto besar. */
 data class SessionSizes(val stream: PixelSize, val photo: PixelSize?)
 
+// Kelonggaran untuk kamera yang melaporkan 29,97 fps
+private fun canRun(minFrameDurationNs: Long, fps: Int) =
+    minFrameDurationNs <= NANOS_PER_SECOND * 1_001 / (fps * 1_000)
+
+/**
+ * @param fixedRates fps yang dilaporkan kamera sebagai rentang tetap.
+ * Bawaan selalu ada, karena sumbernya dipilih untuk sanggup menjalankannya.
+ */
+fun selectableFps(fixedRates: List<Int>, minFrameDurationNs: Long): List<Int> = Config.FPS_CHOICES.filter {
+    it == Config.DEFAULT_FPS || (it in fixedRates && canRun(minFrameDurationNs, it))
+}
+
 /** Ukuran sumber dalam urutan percobaan. */
 fun rankStreamSizes(available: List<StreamSize>): List<PixelSize> {
     val usable = available
-        .filter { it.minFrameDurationNs <= MAX_FRAME_DURATION_NS }
+        .filter { canRun(it.minFrameDurationNs, Config.DEFAULT_FPS) }
         .map { it.size }
         .filter { size -> ALLOWED_STREAM_RATIOS.any { hasRatio(size, it) } }
         .sortedBy(::countPixels)

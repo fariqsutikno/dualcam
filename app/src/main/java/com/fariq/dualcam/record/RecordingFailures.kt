@@ -5,3 +5,5 @@ package com.fariq.dualcam.record
 class MicrophoneFailure(detail: String) : Exception(detail)
 
 class StorageWriteFailure(cause: Throwable) : Exception(cause)
+
+class EncoderRejected(cause: Throwable) : Exception(cause)

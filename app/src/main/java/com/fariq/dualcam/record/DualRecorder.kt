@@ -25,6 +25,7 @@ private const val MAX_HELD_BYTES = 24_000_000
 class DualRecorder(
     private val context: Context,
     private val pipeline: RenderPipeline,
+    private val fps: Int,
     private val clock: RecordingClock,
     private var onFailure: (Throwable) -> Unit,
 ) {
@@ -41,8 +42,8 @@ class DualRecorder(
     fun start() = orStop {
         val source = pipeline.sourceSize
         val hold = pipeline.hold
-        val landscape = createVideoEncoder(videoSize(source, isPortrait = false, hold), landscapeHold)
-        val portrait = createVideoEncoder(videoSize(source, isPortrait = true, hold), portraitHold)
+        val landscape = createVideoEncoder(videoSize(source, isPortrait = false, hold, fps), landscapeHold)
+        val portrait = createVideoEncoder(videoSize(source, isPortrait = true, hold, fps), portraitHold)
         val audio = AudioEncoder(
             listOf(landscapeHold, portraitHold), clock, ::report,
             // Rekaman biasa tetap jalan dengan suara senyap; hanya siaga yang mengalah
@@ -112,9 +113,9 @@ class DualRecorder(
 
     private fun createVideoEncoder(video: VideoSize, sink: SampleSink<MediaFormat>): VideoEncoder {
         val encoder = try {
-            VideoEncoder(video.pixels, video.bitrate, sink, ::report)
+            VideoEncoder(video.pixels, video.bitrate, fps, sink, ::report)
         } catch (e: Exception) {
-            val fallback = video.fallback ?: throw e
+            val fallback = video.fallback ?: throw EncoderRejected(e)
             Log.w(LOG_TAG, "Encoder menolak ${video.pixels}, memakai ${fallback.pixels}", e)
             return createVideoEncoder(fallback, sink)
         }
