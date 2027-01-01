@@ -67,7 +67,7 @@ dependencies {
 
 // Diperiksa setelah daftar task jadi, supaya build debug tetap jalan tanpa kunci rilis.
 gradle.taskGraph.whenReady {
-    if (!hasReleaseKey && allTasks.any { it.project == project && it.name.startsWith("packageRelease") }) {
+    if (!hasReleaseKey && allTasks.any { it.project == project && it.name in setOf("packageRelease", "packageReleaseBundle") }) {
         throw GradleException("Kunci rilis belum diatur")
     }
 }

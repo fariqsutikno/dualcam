@@ -58,5 +58,6 @@ jobs:
         run: |
           cp app/build/outputs/apk/release/app-release.apk dualcam.apk
           gh release create "build-${{ github.run_number }}" dualcam.apk \
+            --target "$GITHUB_SHA" \
             --title "DualCam build ${{ github.run_number }}" \
             --notes "Download dualcam.apk lalu install di HP."

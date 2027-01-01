@@ -95,7 +95,7 @@ class Mp4Writer(private val file: VideoFile) {
     fun close(): SaveOutcome = queue.closeWith {
         // Salah satu track mungkin tidak pernah mengirim sample; yang tertahan tetap ditulis
         val isFlushed = runCatching {
-            if (startTimeUs == null && trackIds.size == Track.entries.size) writeHeldSamples()
+            if (startTimeUs == null && Track.VIDEO in trackIds) writeHeldSamples()
         }.isSuccess
         val isClosed = runCatching { muxer.close() }.isSuccess
         val isFinalized = isFlushed && isClosed
