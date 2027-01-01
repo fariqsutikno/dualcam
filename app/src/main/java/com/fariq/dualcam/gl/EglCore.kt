@@ -19,6 +19,8 @@ class EglCore {
         val recordableAndroid = 0x3142
         val attribs = intArrayOf(
             EGL14.EGL_RED_SIZE, 8, EGL14.EGL_GREEN_SIZE, 8, EGL14.EGL_BLUE_SIZE, 8,
+            // Tanpa alpha yang terpilih RGBX, dan ImageReader foto (RGBA_8888) menolaknya
+            EGL14.EGL_ALPHA_SIZE, 8,
             EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
             EGL14.EGL_SURFACE_TYPE, EGL14.EGL_WINDOW_BIT or EGL14.EGL_PBUFFER_BIT,
             recordableAndroid, 1, EGL14.EGL_NONE,

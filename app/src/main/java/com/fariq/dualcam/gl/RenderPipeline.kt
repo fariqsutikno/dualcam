@@ -23,11 +23,12 @@ import java.util.concurrent.CountDownLatch
 private const val LOG_TAG = "RenderPipeline"
 private const val BYTES_PER_PIXEL = 4
 
+// Reader menahan 1-3 buffer grafis seukuran foto per area (sepasang sekitar 23 MB),
+// jadi dilepas kalau sudah tidak ada foto beruntun
+private const val AREA_READER_IDLE_MS = 30_000L
+
 /** Pipeline dilepas, biasanya karena aplikasi ditinggalkan saat rekaman masih disiapkan. */
 class PipelineReleasedException : IllegalStateException("Pipeline sudah dilepas")
-
-/** Satu area foto, RGBA dengan baris atas lebih dulu. */
-class FramePixels(val rgba: ByteBuffer, val size: PixelSize)
 
 /** Surface encoder beserta ukuran gambarnya. */
 class VideoOutput(val surface: Surface, val size: PixelSize)
@@ -39,22 +40,30 @@ class VideoOutput(val surface: Surface, val size: PixelSize)
 class RenderPipeline(preview: Surface, private var previewWidth: Int, private var previewHeight: Int) {
     private class Target(val surface: EGLSurface, val size: PixelSize, val isPortrait: Boolean)
 
-    // Satu area per frame kamera, supaya render thread tidak tertahan dua pembacaan sekaligus
     private class FrameCapture(
         val hold: HoldOrientation,
         val position: FramePosition,
         val source: PixelSize,
-        val landscapeBuffer: ByteBuffer,
-        val portraitBuffer: ByteBuffer,
         val onCaptured: (landscape: FramePixels?, portrait: FramePixels?) -> Unit,
     ) {
-        var isLandscapeDone = false
+        // Area ditandai isPortrait
+        val undrawn = mutableListOf(false, true)
+        val uncopied = mutableSetOf<Boolean>()
         var landscape: FramePixels? = null
         var portrait: FramePixels? = null
     }
 
     private var capture: FrameCapture? = null
-    private val captureTimeout = Runnable { finishCapture() }
+    private val captureTimeout = Runnable {
+        // Gambar yang tidak pernah datang: foto berikutnya memakai glReadPixels
+        if (capture?.uncopied?.isNotEmpty() == true) isAreaReaderRejected = true
+        finishCapture()
+    }
+    private val areaReaders = mutableMapOf<Boolean, AreaReader>()
+    private val closeIdleReaders = Runnable { closeAreaReaders() }
+    private var isAreaReaderRejected = false
+    private val copyThread = HandlerThread("photo-copy").apply { start() }
+    private val copyHandler = Handler(copyThread.looper)
     // Tanpa prioritas ini render thread kalah antre dari layanan kamera dan frame terlewat
     private val thread = HandlerThread("render", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
@@ -136,7 +145,7 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         // Dibaca sekali supaya kedua video memakai posisi yang sama di satu frame
         val position = framePosition
         if (recording.isNotEmpty()) drawOutputs(position, frameClock.timeNs(source.timestamp, System.nanoTime()))
-        capture?.let(::captureNextArea)
+        capture?.let(::captureAreas)
     }
 
     /**
@@ -148,60 +157,90 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         position: FramePosition,
         onCaptured: (landscape: FramePixels?, portrait: FramePixels?) -> Unit,
     ) {
-        val source = sourceSize
-        // Dialokasikan di thread pemanggil supaya render thread tidak menunggu memori
-        val request = try {
-            FrameCapture(
-                hold, position, source,
-                allocatePixels(framePhotoSize(source, hold, isPortrait = false)),
-                allocatePixels(framePhotoSize(source, hold, isPortrait = true)),
-                onCaptured,
-            )
-        } catch (e: OutOfMemoryError) {
-            Log.e(LOG_TAG, "Memori tidak cukup untuk foto", e)
-            return onCaptured(null, null)
-        }
+        val request = FrameCapture(hold, position, sourceSize, onCaptured)
         val isPosted = handler.post {
             if (isReleased || drawnTexture == null || capture != null) {
                 onCaptured(null, null)
             } else {
                 capture = request
+                handler.removeCallbacks(closeIdleReaders)
                 handler.postDelayed(captureTimeout, Config.PHOTO_TIMEOUT_MS)
             }
         }
         if (!isPosted) onCaptured(null, null)
     }
 
-    private fun allocatePixels(size: PixelSize) = ByteBuffer.allocateDirect(size.width * size.height * BYTES_PER_PIXEL)
-
-    private fun captureNextArea(request: FrameCapture) {
+    // Lewat reader semua area diambil dari frame ini. Cadangan glReadPixels menahan thread render,
+    // jadi hanya satu area per frame.
+    private fun captureAreas(request: FrameCapture) {
+        if (request.undrawn.isEmpty()) return
         if (request.source != sourceSize) return finishCapture()
-        val isPortrait = request.isLandscapeDone
-        val pixels = try {
-            readArea(request, isPortrait)
-        } catch (e: Exception) {
-            Log.e(LOG_TAG, "Gagal mengambil foto dari frame", e)
-            null
+        while (!isAreaReaderRejected && request.undrawn.isNotEmpty()) drawToReader(request, request.undrawn.first())
+        if (isAreaReaderRejected && request.undrawn.isNotEmpty()) {
+            val isPortrait = request.undrawn.removeAt(0)
+            val pixels = try {
+                readArea(request, isPortrait)
+            } catch (e: Throwable) {
+                // Termasuk OutOfMemoryError: foto tidak boleh menjatuhkan rekaman
+                Log.e(LOG_TAG, "Gagal mengambil foto dari frame", e)
+                null
+            }
+            keepArea(request, isPortrait, pixels)
         }
-        if (isPortrait) {
-            request.portrait = pixels
-            finishCapture()
+    }
+
+    private fun drawToReader(request: FrameCapture, isPortrait: Boolean) {
+        try {
+            val size = framePhotoSize(request.source, request.hold, isPortrait)
+            val reader = areaReaders[isPortrait]?.takeIf { it.size == size } ?: run {
+                areaReaders.remove(isPortrait)?.close()
+                AreaReader(egl, size, copyHandler).also { areaReaders[isPortrait] = it }
+            }
+            reader.draw(
+                render = { shader.draw(matrix, size.width, size.height, request.hold, crop(request, isPortrait)) },
+                onCopied = { copied -> handler.post { receiveArea(request, isPortrait, copied) } },
+            )
+            request.undrawn.remove(isPortrait)
+            request.uncopied.add(isPortrait)
+        } catch (e: Throwable) {
+            Log.e(LOG_TAG, "Reader foto ditolak, memakai glReadPixels", e)
+            isAreaReaderRejected = true
+            areaReaders.remove(isPortrait)?.close()
+        } finally {
+            egl.makeCurrent(screen)
+        }
+    }
+
+    private fun receiveArea(request: FrameCapture, isPortrait: Boolean, copied: Result<FramePixels>) {
+        // Foto yang sudah selesai karena batas waktu atau pipeline dilepas
+        if (request !== capture || !request.uncopied.remove(isPortrait)) return
+        val error = copied.exceptionOrNull()
+        if (error != null) Log.e(LOG_TAG, "Gagal menyalin foto", error)
+        if (error == null || error is OutOfMemoryError) {
+            keepArea(request, isPortrait, copied.getOrNull())
         } else {
-            request.landscape = pixels
-            request.isLandscapeDone = true
+            // HP menolak jalur reader; area ini dibaca ulang di frame berikutnya
+            isAreaReaderRejected = true
+            request.undrawn.add(isPortrait)
         }
+    }
+
+    private fun keepArea(request: FrameCapture, isPortrait: Boolean, pixels: FramePixels?) {
+        if (isPortrait) request.portrait = pixels else request.landscape = pixels
+        if (request.undrawn.isEmpty() && request.uncopied.isEmpty()) finishCapture()
+    }
+
+    private fun crop(request: FrameCapture, isPortrait: Boolean) = if (isPortrait) {
+        portraitCrop(request.source, request.hold, request.position)
+    } else {
+        landscapeCrop(request.source, request.hold, request.position)
     }
 
     private fun readArea(request: FrameCapture, isPortrait: Boolean): FramePixels {
         val size = framePhotoSize(request.source, request.hold, isPortrait)
-        val buffer = if (isPortrait) request.portraitBuffer else request.landscapeBuffer
-        val crop = if (isPortrait) {
-            portraitCrop(request.source, request.hold, request.position)
-        } else {
-            landscapeCrop(request.source, request.hold, request.position)
-        }
+        val buffer = ByteBuffer.allocateDirect(size.width * size.height * BYTES_PER_PIXEL)
         withFramebuffer(size) {
-            shader.draw(matrix, size.width, size.height, request.hold, crop, isFlipped = true)
+            shader.draw(matrix, size.width, size.height, request.hold, crop(request, isPortrait), isFlipped = true)
             GLES20.glReadPixels(0, 0, size.width, size.height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, buffer)
             val error = GLES20.glGetError()
             check(error == GLES20.GL_NO_ERROR) { "glReadPixels gagal (0x${Integer.toHexString(error)})" }
@@ -243,7 +282,14 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         val request = capture ?: return
         capture = null
         handler.removeCallbacks(captureTimeout)
+        // Gambar yang terlambat tidak boleh masuk ke foto berikutnya
+        if (request.uncopied.isNotEmpty()) closeAreaReaders() else handler.postDelayed(closeIdleReaders, AREA_READER_IDLE_MS)
         request.onCaptured(request.landscape, request.portrait)
+    }
+
+    private fun closeAreaReaders() {
+        areaReaders.values.forEach { it.close() }
+        areaReaders.clear()
     }
 
     // Satu tujuan yang rusak dilepas; preview dan tujuan lain jalan terus
@@ -301,6 +347,8 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
             if (isReleased) return@runBlocking
             isReleased = true
             finishCapture()
+            handler.removeCallbacks(closeIdleReaders)
+            closeAreaReaders()
             cameraInputs.values.forEach { it.setOnFrameAvailableListener(null) }
             destroyOutputs()
             egl.destroy(screen)
@@ -315,6 +363,7 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
 
     private fun shutDown() {
         egl.release()
+        copyThread.quitSafely()
         thread.quitSafely()
     }
 
