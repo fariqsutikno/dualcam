@@ -1,8 +1,9 @@
 <resources>
     <string name="app_name">DualCam</string>
-    <string name="record">REKAM</string>
-    <string name="stop">STOP</string>
-    <string name="recording_status">%1$s\nSisa %2$s</string>
+    <string name="record">Rekam</string>
+    <string name="stop">Hentikan rekaman</string>
+    <string name="cancel_countdown">Batalkan hitung mundur</string>
+    <string name="recording_remaining">Sisa %1$s</string>
     <string name="storage_too_low_to_record">Memori kurang dari %1$d MB</string>
     <string name="storage_full_stopped">Memori hampir penuh, rekaman dihentikan</string>
     <string name="check_device">Cek HP</string>
@@ -31,7 +32,7 @@
     <string name="both_cut_short">Landscape dan portrait terpotong karena gagal di tengah rekaman</string>
     <string name="only_landscape_cut_short">Hanya landscape tersimpan, terpotong. Portrait gagal</string>
     <string name="only_portrait_cut_short">Hanya portrait tersimpan, terpotong. Landscape gagal</string>
-    <string name="take_photo">FOTO</string>
+    <string name="take_photo">Ambil foto</string>
     <string name="photos_saved">Foto landscape dan portrait tersimpan</string>
     <string name="only_landscape_photo_saved">Hanya foto landscape tersimpan. Portrait gagal</string>
     <string name="only_portrait_photo_saved">Hanya foto portrait tersimpan. Landscape gagal</string>
@@ -42,4 +43,22 @@
     <string name="cause_landscape">Versi landscape gagal diproses</string>
     <string name="cause_portrait">Versi portrait gagal diproses</string>
     <string name="cause_unknown">Terjadi kesalahan saat merekam</string>
+    <string name="open_last_capture">Buka hasil terakhir</string>
+    <string name="no_viewer_app">Tidak ada aplikasi untuk membuka file ini</string>
+    <string name="flash_off">Flash mati</string>
+    <string name="flash_auto">Flash otomatis</string>
+    <string name="flash_on">Flash nyala</string>
+    <string name="torch_off">Lampu mati</string>
+    <string name="torch_on">Lampu nyala</string>
+    <string name="flash_warning">Jangan arahkan lampu ke kereta atau masinis</string>
+    <string name="timer_off">Timer mati</string>
+    <string name="timer_seconds">Timer %1$d detik</string>
+    <string name="grid_on">Grid nyala</string>
+    <string name="grid_off">Grid mati</string>
+    <string name="adjust_open">Atur, terbuka</string>
+    <string name="adjust_closed">Atur, tertutup</string>
+    <string name="zoom_choice">Zoom %1$s kali</string>
+    <string name="zoom_chosen">Zoom %1$s kali, dipilih</string>
+    <string name="exposure_value">EV %1$s</string>
+    <string name="focus_locked">Terkunci</string>
 </resources>

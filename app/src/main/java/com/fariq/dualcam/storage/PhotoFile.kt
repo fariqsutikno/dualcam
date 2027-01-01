@@ -15,6 +15,8 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
+internal val PHOTO_FOLDER = "${Environment.DIRECTORY_PICTURES}/DualCam"
+
 data class ExifTime(val dateTime: String, val offset: String, val millis: String)
 
 fun photoFileName(takenAtMs: Long, isPortrait: Boolean, zone: TimeZone = TimeZone.getDefault()): String {
@@ -40,7 +42,7 @@ fun savePhoto(context: Context, bitmap: Bitmap, takenAtMs: Long, isPortrait: Boo
             ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, photoFileName(takenAtMs, isPortrait))
                 put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-                put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/DualCam")
+                put(MediaStore.Images.Media.RELATIVE_PATH, PHOTO_FOLDER)
                 put(MediaStore.Images.Media.IS_PENDING, 1)
             },
         )

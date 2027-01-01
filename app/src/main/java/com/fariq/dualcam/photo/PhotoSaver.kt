@@ -6,6 +6,7 @@ import android.graphics.BitmapRegionDecoder
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.media.ExifInterface
+import android.os.Process
 import android.util.Log
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
@@ -94,6 +95,12 @@ class PhotoSaver(private val context: Context) {
 
     private companion object {
         // Seumur aplikasi: foto milik activity lama tetap selesai disimpan
-        val worker = Executors.newSingleThreadExecutor()
+        // Prioritas latar supaya encode foto tidak merebut CPU dari rekaman
+        val worker = Executors.newSingleThreadExecutor { task ->
+            Thread {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+                task.run()
+            }
+        }
     }
 }
