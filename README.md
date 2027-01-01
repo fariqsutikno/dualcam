@@ -1,11 +1,15 @@
 # DualCam
 
-Aplikasi Android untuk hunting kereta: sekali tekan rekam, jadi **dua video** sekaligus.
+Aplikasi Android untuk hunting kereta: sekali tekan rekam, jadi **dua video** sekaligus. Bisa juga mengambil **dua foto** sekaligus.
 
+Video:
 - `KA_..._landscape.mp4` (1920x1080)
-- `KA_..._portrait.mp4` (608x1080, potongan tengah dari gambar yang sama)
+- `KA_..._portrait.mp4` (1080x1920, atau 608x1080 kalau kamera atau encoder HP tidak sanggup)
 
-Keduanya 30 fps, pakai suara, tersimpan di `Movies/DualCam`.
+Foto:
+- `KA_..._landscape.jpg` dan `KA_..._portrait.jpg`, potongan dari gambar yang sama
+
+Video 30 fps, pakai suara, tersimpan di `Movies/DualCam`. Foto tersimpan di `Pictures/DualCam`.
 
 ## Install
 
@@ -17,9 +21,18 @@ Kalau memakai versi lama (sebelum kunci rilis tetap), uninstall dulu satu kali. 
 
 ## Cara pakai
 
-Pegang HP landscape. Kotak kuning adalah area video portrait, jadi jaga objek utama di dalamnya. Tekan **REKAM**, lalu **STOP**. Selama merekam, layar menampilkan durasi dan perkiraan sisa waktu dari ruang penyimpanan.
+Pegang HP tidur (landscape) atau berdiri (portrait). Ikon dan tulisan ikut berputar mengikuti cara HP dipegang. Kotak panduan menunjukkan dua area video di tengah, jadi jaga objek utama di dalam keduanya. Tekan **REKAM**, lalu **STOP**. Selama merekam, layar menampilkan durasi dan perkiraan sisa waktu dari ruang penyimpanan.
 
-- **Aplikasi mati di tengah rekaman** (baterai habis, dimatikan sistem): buka lagi DualCam, kedua video dipulihkan otomatis ke galeri tanpa beberapa detik terakhir. Pada rekaman lebih dari sekitar 7 menit, bagian yang hilang bisa lebih panjang.
+- **Foto:** kalau tidak sedang merekam, foto diambil dari sensor penuh. Kalau sedang merekam, foto diambil dari frame video yang sedang berjalan.
+- **Zoom:** cubit layar, atau pakai tombol 1x, 2, 5, 10 sesuai batas HP.
+- **Fokus:** ketuk layar untuk fokus dan ukur cahaya di titik itu, kembali otomatis setelah 5 detik. Tahan untuk mengunci fokus dan cahaya sampai diketuk lagi.
+- **EV:** kecerahan diatur dari panel Atur. Kembali ke 0 saat aplikasi dibuka ulang.
+- **Flash:** mati, otomatis, atau nyala. Saat merekam, tombolnya menjadi lampu. Selalu mati saat aplikasi dibuka. Peringatan untuk tidak mengarahkan flash ke kereta atau masinis muncul saat pertama kali dinyalakan.
+- **Grid** 3x3 dan **timer** (mati, 3, atau 10 detik) untuk foto dan rekaman. Grid dan timer tersimpan.
+- **Pratinjau terakhir:** gambar kecil hasil terakhir dari DualCam. Ketuk untuk membuka hasil itu di galeri.
+- Zoom, EV, flash, fokus, dan kunci hanya muncul kalau HP mendukungnya.
+
+- **Aplikasi mati di tengah rekaman** (baterai habis, dimatikan sistem): buka lagi DualCam, kedua video dipulihkan otomatis ke galeri tanpa beberapa detik terakhir.
 - **Pindah aplikasi** menghentikan rekaman dan menyimpan kedua file.
 - **Cek HP** menampilkan kemampuan kamera HP dan bisa dibagikan. Isinya tanpa nomor seri, akun, atau lokasi.
 - **Tempat gelap:** sebagian HP menurunkan kamera sendiri ke 24 fps supaya gambar lebih terang.
@@ -28,16 +41,21 @@ Catatan: tetap di luar garis aman dan jangan berdiri di area rel.
 
 ## Struktur kode (`app/src/main/java/com/fariq/dualcam`)
 
-| File | Tugas |
+Kamera memakai Camera2 langsung. CameraX sudah dihapus.
+
+| File / folder | Tugas |
 | --- | --- |
-| `MainActivity.kt` | Izin dan penghubung semua bagian |
-| `Config.kt` | Resolusi, bitrate, fps |
-| `camera/CameraController.kt` | Buka kamera belakang lewat Camera2, pilih ukuran |
-| `camera/DeviceReport.kt` | Laporan "Cek HP" |
+| `MainActivity.kt` | Izin, tombol, dan penghubung semua bagian |
+| `Config.kt` | Ukuran video, bitrate, fps, batas waktu foto |
+| `Framing.kt` | Area video di tengah sumber kamera, dan ukuran video |
+| `HoldOrientation.kt` | Arah HP dipegang (empat posisi) |
+| `camera/` | Camera2: buka kamera, pilih ukuran, kemampuan HP, zoom, fokus, flash, EV, laporan Cek HP |
+| `photo/` | Potong dua area foto, putar tegak, simpan JPEG |
 | `gl/` | Gambar satu frame ke layar dan dua encoder, termasuk crop |
 | `record/` | Urutan mulai/berhenti, encode video dan audio, tulis MP4 |
-| `storage/` | Simpan ke galeri, pulihkan rekaman yang terputus, hitung sisa ruang |
-| `ui/` | Preview, garis bantu, tombol, teks status |
+| `settings/` | Grid dan timer yang tersimpan |
+| `storage/` | Simpan ke galeri, pulihkan rekaman yang terputus, sisa ruang, pratinjau terakhir |
+| `ui/` | Preview, garis bantu, tombol, ikon yang berputar, sentuhan di preview |
 
 ## Build
 
@@ -53,10 +71,12 @@ Setiap push ke `main` membuat rilis lewat GitHub Actions. Ini butuh empat GitHub
 
 ## HP yang sudah diuji
 
-| HP | Android | Hasil video | Catatan |
+Baru satu HP yang diuji. Hasil di HP lain belum diketahui.
+
+| HP | Android | Hasil | Catatan |
 | --- | --- | --- | --- |
-| Redmi 13C | 15 | 1920x1080 + 608x1080 | 30 fps (24 fps di tempat gelap), detik pertama kurang mulus. Mati paksa di menit ke-2: hilang sekitar 2 detik. Rekaman 9 menit: 1,2 GB, baterai 43 °C. [Laporan kamera](docs/perangkat/redmi-13c-android-15.txt) |
+| Redmi 13C | 15 | Sumber 4:3 2560x1920. 30 fps stabil di tempat terang, turun ke 24 fps di tempat gelap | Foto penuh: landscape 4080x2295, portrait 1728x3072. Rekaman 10 menit yang dimatikan paksa hanya kehilangan 2,3 detik terakhir. [Laporan kamera](docs/perangkat/redmi-13c-android-15.txt) |
 
 ## Belum ada
 
-Foto, zoom, tap untuk fokus, flash, grid, timer, timestamp. Urutannya ada di [PRD](docs/PRD.md).
+Mode 50MP (menunggu HP uji yang mendukung). Timestamp di gambar: waktu hanya tersimpan di EXIF. Urutannya ada di [PRD](docs/PRD.md).
