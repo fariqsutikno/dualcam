@@ -14,6 +14,7 @@ import kotlin.concurrent.thread
 @SuppressLint("MissingPermission") // izin sudah dicek di MainActivity
 class AudioEncoder(
     private val writers: List<Mp4Writer>,
+    clock: RecordingClock,
     private val onFailure: (Throwable) -> Unit,
 ) {
     private val bufferSize = maxOf(
@@ -30,6 +31,8 @@ class AudioEncoder(
     private var drainThread: Thread? = null
     @Volatile private var isRunning = false
     private var lastPtsUs = 0L
+    private var endPtsUs = 0L
+    private val slicer = PcmSlicer(clock)
 
     init {
         try {
@@ -79,21 +82,23 @@ class AudioEncoder(
             // Tanpa audio, penulis menahan semua video di memori; lebih baik berhenti
             // Setelah stop(), read yang kosong atau negatif adalah akhir yang normal
             if (read < 0 && isRunning) throw MicrophoneFailure("AudioRecord.read mengembalikan $read")
-            if (read > 0) feed(pcm, read, 0)
+            // Saat jeda tidak ada potongan: mikrofon tetap dibaca, isinya dibuang
+            if (read > 0) slicer.slice(read, System.nanoTime()).forEach { feed(pcm, it) }
             output(0)
         }
-        feed(pcm, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+        // Waktu penutup ikut jam rekaman; jam sistem akan memasukkan lamanya jeda ke ekor suara
+        feed(pcm, PcmSlice(0, 0, endPtsUs, 0), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
         var tries = 0
         while (!output(CODEC_TIMEOUT_US) && tries++ < MAX_DRAINS_AFTER_STOP) Unit
     }
 
-    private fun feed(pcm: ByteArray, length: Int, flags: Int) {
+    private fun feed(pcm: ByteArray, slice: PcmSlice, flags: Int = 0) {
         val index = codec.dequeueInputBuffer(CODEC_TIMEOUT_US)
         if (index < 0) return
-        codec.getInputBuffer(index)?.apply { clear(); put(pcm, 0, length) }
-        val durationUs = length / 2 * 1_000_000L / Config.AUDIO_SAMPLE_RATE
-        lastPtsUs = maxOf(lastPtsUs + 1, System.nanoTime() / 1000 - durationUs)
-        codec.queueInputBuffer(index, 0, length, lastPtsUs, flags)
+        codec.getInputBuffer(index)?.apply { clear(); put(pcm, slice.fromByte, slice.byteCount) }
+        lastPtsUs = maxOf(lastPtsUs + 1, slice.ptsUs)
+        endPtsUs = lastPtsUs + slice.durationUs
+        codec.queueInputBuffer(index, 0, slice.byteCount, lastPtsUs, flags)
     }
 
     private fun output(timeoutUs: Long): Boolean = codec.drain(

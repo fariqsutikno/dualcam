@@ -17,6 +17,7 @@ import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.landscapeCrop
 import com.fariq.dualcam.photo.framePhotoSize
 import com.fariq.dualcam.portraitCrop
+import com.fariq.dualcam.record.RecordingClock
 import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 
@@ -70,6 +71,7 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     private val matrix = FloatArray(16)
     private val recording = mutableListOf<Target>()
     private var frameClock = FrameClock()
+    private var recordingClock = RecordingClock()
     private var onOutputFailure: (isPortrait: Boolean, Throwable) -> Unit = { _, _ -> }
 
     private lateinit var egl: EglCore
@@ -144,7 +146,11 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
         egl.swap(screen)
         // Dibaca sekali supaya kedua video memakai posisi yang sama di satu frame
         val position = framePosition
-        if (recording.isNotEmpty()) drawOutputs(position, frameClock.timeNs(source.timestamp, System.nanoTime()))
+        if (recording.isNotEmpty()) {
+            val capturedNs = frameClock.timeNs(source.timestamp, System.nanoTime())
+            // Saat jeda frame tidak dikirim ke encoder; layar dan foto jalan terus
+            recordingClock.recordingTimeNs(capturedNs)?.let { drawOutputs(position, it) }
+        }
         capture?.let(::captureAreas)
     }
 
@@ -320,10 +326,16 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     }
 
     /** @param onFailure dipanggil di thread render; tidak boleh menunggu apa pun. */
-    fun startOutputs(landscape: VideoOutput, portrait: VideoOutput, onFailure: (isPortrait: Boolean, Throwable) -> Unit) {
+    fun startOutputs(
+        landscape: VideoOutput,
+        portrait: VideoOutput,
+        clock: RecordingClock,
+        onFailure: (isPortrait: Boolean, Throwable) -> Unit,
+    ) {
         val isPosted = runBlocking {
             if (isReleased) throw PipelineReleasedException()
             frameClock = FrameClock()
+            recordingClock = clock
             onOutputFailure = onFailure
             addOutput(landscape, isPortrait = false)
             addOutput(portrait, isPortrait = true)

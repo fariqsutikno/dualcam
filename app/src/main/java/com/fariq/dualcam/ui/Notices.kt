@@ -47,7 +47,8 @@ class Notices(context: Context) : LinearLayout(context) {
         }
     }
 
-    fun showRecording(elapsedText: String, remainingText: String) {
+    fun showRecording(elapsedText: String, remainingText: String, isPaused: Boolean) {
+        (elapsed.background as GradientDrawable).setColor(if (isPaused) PAUSED_COLOR else RECORD_COLOR)
         elapsed.text = elapsedText
         remaining.text = remainingText
         elapsed.visibility = VISIBLE

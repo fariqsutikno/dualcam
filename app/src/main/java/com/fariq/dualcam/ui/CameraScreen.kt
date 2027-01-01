@@ -54,6 +54,7 @@ class CameraScreen(context: Context) : ViewGroup(context) {
         isFocusable = true
         visibility = View.INVISIBLE
     }
+    val pauseButton = RoundButton(context, R.drawable.ic_pause).apply { visibility = View.INVISIBLE }
     val zoomPill = ZoomPill(context)
     val exposurePanel = ExposurePanel(context)
     val notices = Notices(context)
@@ -83,6 +84,10 @@ class CameraScreen(context: Context) : ViewGroup(context) {
             countdownText, notices)) {
             addView(view)
         }
+        // Berbagi sel dengan gambar kecil; hanya salah satunya yang terlihat
+        (thumbnail.parent as FrameLayout).addView(
+            pauseButton, FrameLayout.LayoutParams(dp(THUMBNAIL_SIZE_DP), dp(THUMBNAIL_SIZE_DP), Gravity.CENTER),
+        )
         exposurePanel.visibility = View.GONE
         showSource(DEFAULT_SOURCE)
     }
@@ -112,7 +117,7 @@ class CameraScreen(context: Context) : ViewGroup(context) {
         val degrees = hold.viewRotationDegrees
         guide.hold = hold
         zoomPill.turnChips(degrees)
-        for (view in listOf(flashButton, timerButton, gridButton, adjustButton, thumbnail, recordButton,
+        for (view in listOf(flashButton, timerButton, gridButton, adjustButton, thumbnail, pauseButton, recordButton,
             photoButton, exposurePanel.exposureValue, exposurePanel.centerButton, exposurePanel.reportButton,
             countdownText)) {
             view.turnTo(degrees)

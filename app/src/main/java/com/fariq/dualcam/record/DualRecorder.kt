@@ -17,6 +17,7 @@ private const val LOG_TAG = "DualRecorder"
 class DualRecorder(
     private val context: Context,
     private val pipeline: RenderPipeline,
+    private val clock: RecordingClock,
     private val onFailure: (Throwable) -> Unit,
 ) {
     // Dijalankan terbalik: sumber daya yang dibuat terakhir dilepas lebih dulu
@@ -34,7 +35,7 @@ class DualRecorder(
             val hold = pipeline.hold
             val landscape = createVideoEncoder(videoSize(source, isPortrait = false, hold), landscapeWriter)
             val portrait = createVideoEncoder(videoSize(source, isPortrait = true, hold), portraitWriter)
-            val audio = AudioEncoder(listOf(landscapeWriter, portraitWriter), ::report)
+            val audio = AudioEncoder(listOf(landscapeWriter, portraitWriter), clock, ::report)
             releaseSteps += audio::stop
             landscape.start()
             portrait.start()
@@ -43,6 +44,7 @@ class DualRecorder(
             pipeline.startOutputs(
                 VideoOutput(landscape.surface, landscape.size),
                 VideoOutput(portrait.surface, portrait.size),
+                clock,
             ) { isPortrait, error ->
                 (if (isPortrait) portraitWriter else landscapeWriter).markBroken()
                 report(error)

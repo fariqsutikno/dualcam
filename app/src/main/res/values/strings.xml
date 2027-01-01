@@ -2,6 +2,9 @@
     <string name="app_name">DualCam</string>
     <string name="record">Rekam</string>
     <string name="stop">Hentikan rekaman</string>
+    <string name="pause">Jeda rekaman</string>
+    <string name="resume">Lanjutkan rekaman</string>
+    <string name="recording_paused">Jeda %1$s</string>
     <string name="cancel_countdown">Batalkan hitung mundur</string>
     <string name="recording_remaining">Sisa %1$s</string>
     <string name="storage_too_low_to_record">Memori kurang dari %1$d MB</string>

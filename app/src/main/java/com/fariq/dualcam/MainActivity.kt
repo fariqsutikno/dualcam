@@ -8,7 +8,6 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.OrientationEventListener
@@ -24,6 +23,7 @@ import com.fariq.dualcam.gl.RenderPipeline
 import com.fariq.dualcam.photo.PhotoReport
 import com.fariq.dualcam.photo.PhotoSaver
 import com.fariq.dualcam.record.DualRecorder
+import com.fariq.dualcam.record.RecordingClock
 import com.fariq.dualcam.record.RecordingSession
 import com.fariq.dualcam.record.RecordingState
 import com.fariq.dualcam.record.SaveReport
@@ -61,6 +61,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var session: RecordingSession
     // Dibaca worker saat memulai; ditulis di thread utama sebelum session.start()
     private var recordingPipeline: RenderPipeline? = null
+    // Baru tiap REKAM, jadi rekaman selalu mulai tanpa jeda
+    private var recordingClock = RecordingClock()
+    private var recordingStartedNs = 0L
+    private var hasThumbnail = false
     private var isRecoveryDone = false
     private var isCameraReady = false
     private var isCapturingPhoto = false
@@ -120,6 +124,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.recordButton.setOnClickListener { pressShutter(Shutter.RECORD) }
         screen.photoButton.setOnClickListener { pressShutter(Shutter.PHOTO) }
         screen.thumbnail.setOnClickListener { openLastCapture() }
+        screen.pauseButton.setOnClickListener { togglePause() }
         screen.exposurePanel.reportButton.setOnClickListener { showDeviceReport() }
         if (!hasPermissions()) permissionRequest.launch(PERMISSIONS)
         recoverUnfinishedVideos()
@@ -147,7 +152,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             worker = recordingWorker,
             main = mainExecutor,
             startRecording = { onFailure ->
-                val recorder = DualRecorder(appContext, checkNotNull(recordingPipeline), onFailure)
+                val recorder = DualRecorder(appContext, checkNotNull(recordingPipeline), recordingClock, onFailure)
                 recorder.start()
                 recorder::stop
             },
@@ -198,6 +203,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             (state == RecordingState.IDLE || isRecording)
         screen.thumbnail.isEnabled = state == RecordingState.IDLE
         screen.thumbnail.alpha = if (screen.thumbnail.isEnabled) 1f else DISABLED_ALPHA
+        // Selama merekam tempat gambar kecil dipakai tombol jeda
+        screen.thumbnail.visibility = if (hasThumbnail && !isRecording) View.VISIBLE else View.INVISIBLE
+        screen.pauseButton.visibility = if (isRecording) View.VISIBLE else View.INVISIBLE
+        val isPaused = recordingClock.isPaused
+        screen.pauseButton.showIcon(if (isPaused) R.drawable.ic_play else R.drawable.ic_pause)
+        screen.pauseButton.contentDescription = getString(if (isPaused) R.string.resume else R.string.pause)
     }
 
     private fun canStartRecording() = session.state == RecordingState.IDLE && isRecoveryDone && isCameraReady
@@ -220,11 +231,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (seconds == 0) action() else countdown.start(shutter, seconds, action)
     }
 
+    private fun togglePause() {
+        if (session.state != RecordingState.RECORDING) return
+        val nowNs = System.nanoTime()
+        if (recordingClock.isPaused) recordingClock.resume(nowNs) else recordingClock.pause(nowNs)
+        showRecordingState()
+        showRecordingStatus()
+    }
+
     private fun startStatusUpdates() {
-        val startedAtMs = SystemClock.elapsedRealtime()
-        repeatEvery(DURATION_UPDATE_INTERVAL_MS) {
-            showRecordingStatus((SystemClock.elapsedRealtime() - startedAtMs) / MS_PER_SECOND)
-        }
+        recordingStartedNs = System.nanoTime()
+        repeatEvery(DURATION_UPDATE_INTERVAL_MS, ::showRecordingStatus)
         repeatEvery(STORAGE_CHECK_INTERVAL_MS, ::checkStorage)
     }
 
@@ -246,9 +263,17 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         task.run()
     }
 
-    private fun showRecordingStatus(elapsedSeconds: Long) {
+    private fun showRecordingStatus() {
+        val nowNs = System.nanoTime()
+        val elapsedNs = nowNs - recordingStartedNs - recordingClock.pausedNs(nowNs)
+        val elapsed = formatDuration(elapsedNs / NS_PER_SECOND)
         val remaining = formatDuration(remainingRecordingSeconds(lastFreeBytes, totalBitrate))
-        screen.notices.showRecording(formatDuration(elapsedSeconds), getString(R.string.recording_remaining, remaining))
+        val isPaused = recordingClock.isPaused
+        screen.notices.showRecording(
+            if (isPaused) getString(R.string.recording_paused, elapsed) else elapsed,
+            getString(R.string.recording_remaining, remaining),
+            isPaused,
+        )
     }
 
     // Di worker rekaman karena membaca penyimpanan; worker itu menganggur selama merekam
@@ -282,7 +307,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 if (request != thumbnailRequest || isDestroyed) return@runOnUiThread
                 screen.thumbnail.setImageBitmap(found?.thumbnail)
-                screen.thumbnail.visibility = if (found == null) View.INVISIBLE else View.VISIBLE
+                hasThumbnail = found != null
+                showRecordingState()
             }
         }
     }
@@ -340,6 +366,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
         totalBitrate = recordingBitrate(currentPipeline.sourceSize, currentPipeline.hold)
         recordingPipeline = currentPipeline
+        recordingClock = RecordingClock()
         session.start()
     }
 
@@ -467,9 +494,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         const val LOG_TAG = "MainActivity"
         // Satu pasang foto dari frame memakai sekitar 23 MB sampai tersimpan
         const val MAX_UNSAVED_PHOTOS = 4
-        const val DURATION_UPDATE_INTERVAL_MS = 1_000L
+        // Lebih rapat dari satu detik: setelah jeda pergantian detik tidak lagi pas dengan detaknya
+        const val DURATION_UPDATE_INTERVAL_MS = 250L
         const val STORAGE_CHECK_INTERVAL_MS = 2_000L
-        const val MS_PER_SECOND = 1_000L
+        const val NS_PER_SECOND = 1_000_000_000L
         const val BYTES_PER_MB = 1_000_000L
         const val THUMBNAIL_SOURCE_PX = 256
         // Seumur aplikasi: pemulihan milik activity baru harus antre di belakang stop milik yang lama

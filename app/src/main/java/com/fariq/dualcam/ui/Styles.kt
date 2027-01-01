@@ -11,6 +11,7 @@ import kotlin.math.roundToInt
 
 val ACCENT_COLOR = Color.rgb(0xFF, 0xD6, 0x0A)
 val RECORD_COLOR = Color.rgb(0xFF, 0x3B, 0x30)
+val PAUSED_COLOR = Color.rgb(0x63, 0x63, 0x66)
 val CONTROL_COLOR = Color.rgb(0x1C, 0x1C, 0x1E)
 val PANEL_COLOR = Color.argb(0xDB, 0x11, 0x11, 0x13)
 val PILL_COLOR = Color.argb(0x99, 0, 0, 0)

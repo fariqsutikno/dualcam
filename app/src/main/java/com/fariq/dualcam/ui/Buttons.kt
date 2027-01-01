@@ -27,7 +27,7 @@ private fun View.makeButton() {
 
 /** Tombol bulat 48 dp berikon; [badge] tulisan kecil di pojoknya. */
 class RoundButton(context: Context, iconRes: Int) : View(context) {
-    private val icon = checkNotNull(context.getDrawable(iconRes)).mutate()
+    private var icon = loadIcon(iconRes)
     private val circle = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CONTROL_COLOR }
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, BADGE_TEXT_SP, resources.displayMetrics)
@@ -49,6 +49,13 @@ class RoundButton(context: Context, iconRes: Int) : View(context) {
     init {
         makeButton()
     }
+
+    fun showIcon(iconRes: Int) {
+        icon = loadIcon(iconRes)
+        invalidate()
+    }
+
+    private fun loadIcon(iconRes: Int) = checkNotNull(context.getDrawable(iconRes)).mutate()
 
     override fun getAccessibilityClassName(): CharSequence = Button::class.java.name
 
