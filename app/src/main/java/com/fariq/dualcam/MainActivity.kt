@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 if (isReady) pipeline?.let { screen.showSource(it.sourceSize) }
                 showRecordingState()
             },
+            // Belum ada kontrol di layar yang memakainya
+            onFeatures = {},
         )
         showRecordingState()
         screen.preview.holder.addCallback(this)
