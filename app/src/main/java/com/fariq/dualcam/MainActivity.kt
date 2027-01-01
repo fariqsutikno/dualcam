@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import android.view.KeyEvent
@@ -84,6 +85,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var orientationListener: OrientationEventListener
     // Arah menurut sensor; baru diterapkan saat tidak merekam
     private var sensedHold = HoldOrientation.UPRIGHT
+
+    // Rekaman sengaja tidak dihentikan; pengguna yang memutuskan
+    private val thermalListener = PowerManager.OnThermalStatusChangedListener { status ->
+        screen.notices.showOverheating(status >= PowerManager.THERMAL_STATUS_SEVERE)
+    }
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -553,6 +559,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         standby.retry()
         updateStandby()
         orientationListener.enable()
+        // Status saat ini langsung dikabarkan begitu didaftarkan
+        getSystemService(PowerManager::class.java).addThermalStatusListener(thermalListener)
         startCamera()
         refreshThumbnail()
     }
@@ -570,6 +578,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         session.stop()
         updateStandby()
         orientationListener.disable()
+        getSystemService(PowerManager::class.java).removeThermalStatusListener(thermalListener)
         super.onPause()
     }
 

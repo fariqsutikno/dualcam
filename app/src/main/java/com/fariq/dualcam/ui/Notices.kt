@@ -15,7 +15,7 @@ private const val TEXT_SP = 14f
 private const val DOT_SIZE_DP = 10
 private const val STANDBY_DOT_SIZE_DP = 6
 
-/** Semua keterangan yang ikut berputar sebagai satu blok: durasi rekam, siaga, kunci, dan pesan. */
+/** Semua keterangan yang ikut berputar sebagai satu blok: durasi rekam, siaga, kunci, HP panas, dan pesan. */
 class Notices(context: Context) : LinearLayout(context) {
     // Sengaja bukan live region: TalkBack tidak boleh membacakan durasi tiap detik
     private val elapsed = context.pill(TIME_TEXT_SP, RECORD_COLOR)
@@ -23,6 +23,11 @@ class Notices(context: Context) : LinearLayout(context) {
     private val standby = context.pill(TEXT_SP, PILL_COLOR).apply { setText(R.string.pre_roll_standby) }
     private val lock = context.pill(TEXT_SP, PILL_COLOR).apply {
         setText(R.string.focus_locked)
+        setTextColor(ACCENT_COLOR)
+        accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+    }
+    private val overheating = context.pill(TEXT_SP, PILL_COLOR).apply {
+        setText(R.string.overheating)
         setTextColor(ACCENT_COLOR)
         accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -37,7 +42,7 @@ class Notices(context: Context) : LinearLayout(context) {
         gravity = Gravity.CENTER_HORIZONTAL
         elapsed.showDot(Color.WHITE, DOT_SIZE_DP)
         standby.showDot(RECORD_COLOR, STANDBY_DOT_SIZE_DP)
-        for (view in listOf<TextView>(elapsed, remaining, standby, lock, message)) {
+        for (view in listOf<TextView>(elapsed, remaining, standby, lock, overheating, message)) {
             view.visibility = View.GONE
             addView(view, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(DOT_SIZE_DP) / 2
@@ -80,6 +85,10 @@ class Notices(context: Context) : LinearLayout(context) {
 
     fun showLocked(isLocked: Boolean) {
         lock.visibility = if (isLocked) VISIBLE else GONE
+    }
+
+    fun showOverheating(isOverheating: Boolean) {
+        overheating.visibility = if (isOverheating) VISIBLE else GONE
     }
 
     /** Antre, supaya penyebab tidak tertimpa hasil simpan. */

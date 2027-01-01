@@ -20,6 +20,7 @@
     <string name="economy">Hemat</string>
     <string name="economy_on">Mode hemat nyala</string>
     <string name="economy_off">Mode hemat mati</string>
+    <string name="overheating">HP panas</string>
     <string name="check_device">Cek HP</string>
     <string name="device_report_title">Laporan HP</string>
     <string name="share">Bagikan</string>
