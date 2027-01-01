@@ -61,4 +61,11 @@
     <string name="zoom_chosen">Zoom %1$s kali, dipilih</string>
     <string name="exposure_value">EV %1$s</string>
     <string name="focus_locked">Terkunci</string>
+    <string name="open_in_gallery">Buka di galeri</string>
+    <string name="play_video">Putar video</string>
+    <string name="photo_page">Foto %1$d dari %2$d</string>
+    <string name="video_page">Video %1$d dari %2$d</string>
+    <string name="file_unreadable">File tidak bisa dibuka</string>
+    <string name="no_captures">Belum ada hasil</string>
+    <string name="captures_unreadable">Galeri tidak bisa dibaca</string>
 </resources>

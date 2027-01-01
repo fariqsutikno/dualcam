@@ -2,7 +2,6 @@ package com.fariq.dualcam
 
 import android.Manifest
 import android.app.AlertDialog
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -29,7 +28,6 @@ import com.fariq.dualcam.record.RecordingSession
 import com.fariq.dualcam.record.RecordingState
 import com.fariq.dualcam.record.SaveReport
 import com.fariq.dualcam.settings.CameraSettings
-import com.fariq.dualcam.storage.LastCapture
 import com.fariq.dualcam.storage.MIN_FREE_TO_CONTINUE_BYTES
 import com.fariq.dualcam.storage.MIN_FREE_TO_START_BYTES
 import com.fariq.dualcam.storage.findLastCapture
@@ -45,6 +43,7 @@ import com.fariq.dualcam.ui.chooseCauseMessage
 import com.fariq.dualcam.ui.choosePhotoMessage
 import com.fariq.dualcam.ui.chooseSaveMessage
 import com.fariq.dualcam.ui.formatDuration
+import com.fariq.dualcam.viewer.ViewerActivity
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -54,7 +53,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var camera: CameraController
     private lateinit var controls: CameraControls
     private lateinit var countdown: Countdown
-    private var lastCapture: LastCapture? = null
     // Hanya pencarian terbaru yang boleh mengisi gambar kecil
     private var thumbnailRequest = 0
     // Pesan di dalam layar hanya kalau layarnya terlihat
@@ -283,7 +281,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val found = findLastCapture(appContext, THUMBNAIL_SOURCE_PX)
             runOnUiThread {
                 if (request != thumbnailRequest || isDestroyed) return@runOnUiThread
-                lastCapture = found
                 screen.thumbnail.setImageBitmap(found?.thumbnail)
                 screen.thumbnail.visibility = if (found == null) View.INVISIBLE else View.VISIBLE
             }
@@ -291,18 +288,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun openLastCapture() {
-        // Membuka galeri menjeda activity, dan itu menghentikan rekaman
+        // Membuka penampil menjeda activity, dan itu menghentikan rekaman
         if (session.state != RecordingState.IDLE) return
-        val capture = lastCapture ?: return
-        val view = Intent(Intent.ACTION_VIEW)
-            .setDataAndType(capture.uri, capture.mimeType)
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        try {
-            startActivity(view)
-        } catch (e: ActivityNotFoundException) {
-            Log.w(LOG_TAG, "Tidak ada penampil ${capture.mimeType}", e)
-            tell(getString(R.string.no_viewer_app))
-        }
+        startActivity(Intent(this, ViewerActivity::class.java))
     }
 
     private fun hasPermissions() =
