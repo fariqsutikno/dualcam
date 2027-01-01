@@ -17,6 +17,7 @@ data class CameraFeatures(
     val exposureStepEv: Float,
     val hasFlash: Boolean,
     val canFocusOnPoint: Boolean,
+    val canAutoFocus: Boolean,
     val canLockExposure: Boolean,
 )
 
@@ -63,6 +64,7 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
             exposureStepEv = stepEv,
             hasFlash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true,
             canFocusOnPoint = array != null && (hasAfRegions || hasAeRegions),
+            canAutoFocus = canAutoFocus,
             canLockExposure = characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true,
         )
     }

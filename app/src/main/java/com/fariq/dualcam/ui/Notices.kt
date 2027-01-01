@@ -71,7 +71,8 @@ class Notices(context: Context) : LinearLayout(context) {
 
     /** @return pesan yang belum selesai ditampilkan, untuk diteruskan lewat cara lain. */
     fun takePending(): List<String> {
-        val pending = queue.toList()
+        val shown = message.text.toString().takeIf { message.visibility == VISIBLE }
+        val pending = listOfNotNull(shown) + queue
         queue.clear()
         removeCallbacks(nextMessage)
         message.visibility = GONE

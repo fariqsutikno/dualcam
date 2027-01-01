@@ -39,6 +39,7 @@ import com.fariq.dualcam.storage.remainingRecordingSeconds
 import com.fariq.dualcam.ui.CameraControls
 import com.fariq.dualcam.ui.CameraScreen
 import com.fariq.dualcam.ui.Countdown
+import com.fariq.dualcam.ui.DISABLED_ALPHA
 import com.fariq.dualcam.ui.Shutter
 import com.fariq.dualcam.ui.chooseCauseMessage
 import com.fariq.dualcam.ui.choosePhotoMessage
@@ -195,6 +196,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         )
         screen.photoButton.isEnabled = counting != Shutter.RECORD && isCameraReady && !isTakingPhoto &&
             (state == RecordingState.IDLE || isRecording)
+        screen.thumbnail.isEnabled = state == RecordingState.IDLE
+        screen.thumbnail.alpha = if (screen.thumbnail.isEnabled) 1f else DISABLED_ALPHA
     }
 
     private fun canStartRecording() = session.state == RecordingState.IDLE && isRecoveryDone && isCameraReady
@@ -286,6 +289,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun openLastCapture() {
+        // Membuka galeri menjeda activity, dan itu menghentikan rekaman
+        if (session.state != RecordingState.IDLE) return
         val capture = lastCapture ?: return
         val view = Intent(Intent.ACTION_VIEW)
             .setDataAndType(capture.uri, capture.mimeType)
@@ -393,6 +398,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 screen.exposurePanel.reportButton.isEnabled = true
                 // Dialog tidak boleh menutupi tombol STOP kalau rekaman sudah dimulai
                 if (isFinishing || isDestroyed || session.state != RecordingState.IDLE) return@runOnUiThread
+                // Hitung mundur bisa dimulai selagi laporan disusun
+                countdown.cancel()
                 AlertDialog.Builder(this)
                     .setTitle(R.string.device_report_title)
                     .setMessage(report)

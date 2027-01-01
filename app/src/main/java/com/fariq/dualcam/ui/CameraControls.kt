@@ -122,7 +122,9 @@ class CameraControls(
     }
 
     private fun lockFocus(x: Float, y: Float) {
-        if (features?.canFocusOnPoint != true) return
+        val current = features ?: return
+        // Tanpa AF maupun kunci pencahayaan tidak ada yang bisa dikunci
+        if (!current.canFocusOnPoint || !(current.canAutoFocus || current.canLockExposure)) return
         camera.lockFocusAt(x, y)
         isFocusLocked = true
         screen.guide.showFocus(x, y, isHeld = true)
@@ -138,7 +140,8 @@ class CameraControls(
     private fun render() {
         val current = features
         screen.flashButton.apply {
-            visibility = visibleIf(current?.hasFlash == true)
+            // Tanpa aliran foto penuh, foto diam diambil dari frame dan flash tidak pernah menyala
+            visibility = visibleIf(current?.hasFlash == true && (isBusyRecording || camera.canTakeFullPhoto))
             if (isBusyRecording) {
                 isActive = isTorchOn
                 badge = ""
