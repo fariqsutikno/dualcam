@@ -47,6 +47,10 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
         (characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF) ?: 0) > 0 && canAutoFocus
     private val hasAeRegions = (characteristics.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE) ?: 0) > 0
 
+    private val noiseReductionModes =
+        characteristics.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES) ?: intArrayOf()
+    private val edgeModes = characteristics.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: intArrayOf()
+
     val features = run {
         val maxDigitalZoom = characteristics.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 1f
         val stepEv = characteristics.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)?.toFloat() ?: 0f
@@ -61,6 +65,16 @@ internal class CameraLimits(characteristics: CameraCharacteristics) {
             canFocusOnPoint = array != null && (hasAfRegions || hasAeRegions),
             canLockExposure = characteristics.get(CameraCharacteristics.CONTROL_AE_LOCK_AVAILABLE) == true,
         )
+    }
+
+    /** Untuk aliran video saja: pengolahan mutu tinggi di HP murah membuat frame terlewat. */
+    fun favorFrameRate(request: CaptureRequest.Builder) {
+        if (CaptureRequest.NOISE_REDUCTION_MODE_FAST in noiseReductionModes) {
+            request.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_FAST)
+        }
+        if (CaptureRequest.EDGE_MODE_FAST in edgeModes) {
+            request.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_FAST)
+        }
     }
 
     /** [flash] selain OFF hanya untuk foto; lampu yang menyala mengalahkannya. */

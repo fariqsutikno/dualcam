@@ -6,6 +6,7 @@ import android.opengl.EGLSurface
 import android.opengl.GLES20
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Process
 import android.util.Log
 import android.view.Surface
 import com.fariq.dualcam.CenterCrop
@@ -52,7 +53,8 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
 
     private var capture: FrameCapture? = null
     private val captureTimeout = Runnable { finishCapture() }
-    private val thread = HandlerThread("render").apply { start() }
+    // Tanpa prioritas ini render thread kalah antre dari layanan kamera dan frame terlewat
+    private val thread = HandlerThread("render", Process.THREAD_PRIORITY_URGENT_DISPLAY).apply { start() }
     private val handler = Handler(thread.looper)
     private val matrix = FloatArray(16)
     private val recording = mutableListOf<Target>()

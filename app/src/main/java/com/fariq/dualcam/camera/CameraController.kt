@@ -300,6 +300,7 @@ class CameraController(
         }
 
         private fun buildStreamRequest() = buildRequest(CameraDevice.TEMPLATE_RECORD, checkNotNull(streamInput))
+            .also { checkNotNull(limits).favorFrameRate(it) }
 
         private fun startStream() {
             checkNotNull(session).setRepeatingRequest(buildStreamRequest().build(), watchStream, cameraHandler)
