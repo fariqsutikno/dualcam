@@ -41,13 +41,13 @@ class EglCore {
     fun createWindow(surface: Surface): EGLSurface =
         EGL14.eglCreateWindowSurface(display, config, surface, intArrayOf(EGL14.EGL_NONE), 0)
 
-    fun makeCurrent(surface: EGLSurface) {
-        EGL14.eglMakeCurrent(display, surface, surface, context)
-    }
+    /** @return false kalau gagal. */
+    fun makeCurrent(surface: EGLSurface): Boolean = EGL14.eglMakeCurrent(display, surface, surface, context)
 
-    fun swap(surface: EGLSurface, timestampNs: Long? = null) {
+    /** @return false kalau gagal. */
+    fun swap(surface: EGLSurface, timestampNs: Long? = null): Boolean {
         if (timestampNs != null) EGLExt.eglPresentationTimeANDROID(display, surface, timestampNs)
-        EGL14.eglSwapBuffers(display, surface)
+        return EGL14.eglSwapBuffers(display, surface)
     }
 
     fun destroy(surface: EGLSurface) {
