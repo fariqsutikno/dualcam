@@ -18,7 +18,11 @@ import com.fariq.dualcam.R
 import com.fariq.dualcam.gl.RenderPipeline
 
 /** Mengikat kamera belakang ke siklus hidup activity dan mengalirkan gambarnya ke pipeline. */
-class CameraController(private val activity: ComponentActivity, private val onError: (String) -> Unit) {
+class CameraController(
+    private val activity: ComponentActivity,
+    private val onError: (String) -> Unit,
+    private val onReadyChanged: (isReady: Boolean) -> Unit,
+) {
     private val providerFuture = ProcessCameraProvider.getInstance(activity)
     private var wantedPipeline: RenderPipeline? = null
     private var boundPreview: Preview? = null
@@ -38,6 +42,7 @@ class CameraController(private val activity: ComponentActivity, private val onEr
         stopWatchingState = {}
         boundPreview?.let { providerFuture.get().unbind(it) }
         boundPreview = null
+        onReadyChanged(false)
     }
 
     private fun bind(pipeline: RenderPipeline) {
@@ -91,6 +96,7 @@ class CameraController(private val activity: ComponentActivity, private val onEr
     private fun watchState(state: LiveData<CameraState>) {
         var reportedCode: Int? = null
         val observer = Observer<CameraState> {
+            onReadyChanged(it.type == CameraState.Type.OPEN)
             val code = it.error?.code
             // CameraX mencoba membuka ulang, jadi error yang sama bisa datang berkali-kali
             if (code != null && code != reportedCode) onError(describeError(code))

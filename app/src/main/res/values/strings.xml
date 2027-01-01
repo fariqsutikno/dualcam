@@ -16,4 +16,11 @@
     <string name="camera_do_not_disturb">Matikan mode Jangan Ganggu lalu buka lagi DualCam</string>
     <string name="camera_error">Kamera error (%1$d)</string>
     <string name="videos_recovered">%1$d video diselamatkan</string>
+    <string name="both_saved">Landscape dan portrait tersimpan</string>
+    <string name="only_landscape_saved">Hanya landscape tersimpan. Portrait gagal</string>
+    <string name="only_portrait_saved">Hanya portrait tersimpan. Landscape gagal</string>
+    <string name="recording_not_saved">Rekaman gagal disimpan</string>
+    <string name="recording_error">Penyebab: %1$s</string>
+    <string name="microphone_unavailable">Mikrofon tidak bisa dipakai</string>
+    <string name="microphone_read_failed">Mikrofon gagal dibaca (%1$d)</string>
 </resources>

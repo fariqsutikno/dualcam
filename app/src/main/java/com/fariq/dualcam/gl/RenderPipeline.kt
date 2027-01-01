@@ -1,6 +1,7 @@
 package com.fariq.dualcam.gl
 
 import android.graphics.SurfaceTexture
+import android.opengl.EGL14
 import android.opengl.EGLSurface
 import android.os.Handler
 import android.os.HandlerThread
@@ -32,6 +33,8 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
     private val handler = Handler(thread.looper)
     private val matrix = FloatArray(16)
     private val recording = mutableListOf<Target>()
+    private var frameClock = FrameClock()
+    private var onOutputFailure: (Throwable) -> Unit = {}
 
     private lateinit var egl: EglCore
     private lateinit var shader: CameraShader
@@ -87,29 +90,49 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
         source.updateTexImage()
         if (source !== drawnTexture) return
         source.getTransformMatrix(matrix)
-        val timestamp = System.nanoTime() // jam yang sama dengan audio
         draw(screen)
         egl.swap(screen.surface)
-        for (target in recording) {
-            egl.makeCurrent(target.surface)
-            draw(target)
-            egl.swap(target.surface, timestamp)
+        if (recording.isNotEmpty()) drawOutputs(frameClock.timeNs(source.timestamp, System.nanoTime()))
+    }
+
+    // Satu tujuan yang rusak dilepas; preview dan tujuan lain jalan terus
+    private fun drawOutputs(timeNs: Long) {
+        val targets = recording.iterator()
+        for (target in targets) {
+            try {
+                check(egl.makeCurrent(target.surface)) { eglFailure("eglMakeCurrent") }
+                draw(target)
+                check(egl.swap(target.surface, timeNs)) { eglFailure("eglSwapBuffers") }
+            } catch (e: Exception) {
+                targets.remove()
+                egl.destroy(target.surface)
+                onOutputFailure(e)
+            }
         }
     }
+
+    private fun eglFailure(call: String) = "$call gagal (0x${Integer.toHexString(EGL14.eglGetError())})"
 
     private fun draw(target: Target) = shader.draw(
         matrix, target.width, target.height, target.crop * sourceCrop.x, sourceCrop.y, flipped,
     )
 
-    fun startOutputs(landscape: Surface, portrait: Surface) {
+    /** @param onFailure dipanggil di thread render; tidak boleh menunggu apa pun. */
+    fun startOutputs(landscape: Surface, portrait: Surface, onFailure: (Throwable) -> Unit) {
         val isPosted = runBlocking {
             check(!isReleased) { PIPELINE_RELEASED }
-            recording += Target(egl.createWindow(landscape), Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, 1f)
-            recording += Target(
-                egl.createWindow(portrait), Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_CROP,
-            )
+            frameClock = FrameClock()
+            onOutputFailure = onFailure
+            addOutput(landscape, Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, 1f)
+            addOutput(portrait, Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_CROP)
         }
         check(isPosted) { PIPELINE_RELEASED }
+    }
+
+    private fun addOutput(surface: Surface, width: Int, height: Int, crop: Float) {
+        val window = egl.createWindow(surface)
+        check(window != EGL14.EGL_NO_SURFACE) { eglFailure("eglCreateWindowSurface") }
+        recording += Target(window, width, height, crop)
     }
 
     fun stopOutputs() {

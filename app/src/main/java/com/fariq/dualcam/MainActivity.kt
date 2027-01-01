@@ -20,8 +20,12 @@ import com.fariq.dualcam.camera.CameraController
 import com.fariq.dualcam.camera.buildDeviceReport
 import com.fariq.dualcam.gl.RenderPipeline
 import com.fariq.dualcam.record.DualRecorder
+import com.fariq.dualcam.record.RecordingSession
+import com.fariq.dualcam.record.RecordingState
+import com.fariq.dualcam.record.SaveReport
 import com.fariq.dualcam.storage.recoverPendingVideos
 import com.fariq.dualcam.ui.CameraScreen
+import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
 /** Menyambungkan tampilan, kamera, dan perekam. */
@@ -29,7 +33,11 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private lateinit var screen: CameraScreen
     private lateinit var camera: CameraController
     private var pipeline: RenderPipeline? = null
-    private var recorder: DualRecorder? = null
+    private lateinit var session: RecordingSession
+    // Dibaca worker saat memulai; ditulis di thread utama sebelum session.start()
+    private var recordingPipeline: RenderPipeline? = null
+    private var isRecoveryDone = false
+    private var isCameraReady = false
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -45,7 +53,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     // Putar 180 derajat antar landscape tidak memicu callback lain
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayChanged(displayId: Int) {
-            if (recorder == null) pipeline?.flipped = isFlipped()
+            if (session.state == RecordingState.IDLE) pipeline?.flipped = isFlipped()
         }
 
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -58,11 +66,20 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null)
         screen = CameraScreen(this)
         setContentView(screen)
-        camera = CameraController(this) { message ->
-            // Kamera yang error saat merekam: simpan dulu yang sudah ada
-            stopRecording()
-            toast(message)
-        }
+        session = createSession()
+        camera = CameraController(
+            this,
+            onError = { message ->
+                // Kamera yang error saat merekam: simpan dulu yang sudah ada
+                session.stop()
+                toast(message)
+            },
+            onReadyChanged = { isReady ->
+                isCameraReady = isReady
+                showRecordingState()
+            },
+        )
+        showRecordingState()
         screen.preview.holder.setFixedSize(1280, 720)
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { toggleRecording() }
@@ -71,16 +88,67 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         recoverUnfinishedVideos()
     }
 
-    // REKAM baru aktif setelah selesai, supaya file yang sedang direkam tidak ikut dipulihkan
+    private fun createSession(): RecordingSession {
+        val appContext = applicationContext
+        return RecordingSession(
+            worker = recordingWorker,
+            main = mainExecutor,
+            startRecording = { onFailure ->
+                val recorder = DualRecorder(appContext, checkNotNull(recordingPipeline), onFailure)
+                recorder.start()
+                recorder::stop
+            },
+            onStateChanged = { state ->
+                if (state == RecordingState.STARTING) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                } else if (state == RecordingState.IDLE) {
+                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                    pipeline?.flipped = isFlipped()
+                }
+                showRecordingState()
+            },
+            onFinished = ::showSaveResult,
+        )
+    }
+
+    // Antre di worker yang sama dengan rekaman, supaya file yang sedang direkam tidak ikut dipulihkan
     private fun recoverUnfinishedVideos() {
-        screen.recordButton.isEnabled = false
-        thread(name = "video-recovery") {
-            val recoveredCount = recoverPendingVideos(applicationContext)
+        val appContext = applicationContext
+        recordingWorker.execute {
+            val recoveredCount = recoverPendingVideos(appContext)
             runOnUiThread {
-                screen.recordButton.isEnabled = true
+                isRecoveryDone = true
+                showRecordingState()
                 if (recoveredCount > 0) toast(getString(R.string.videos_recovered, recoveredCount))
             }
         }
+    }
+
+    private fun showRecordingState() {
+        // Rekaman masih bisa selesai setelah activity hancur; tampilannya sudah tidak dipakai
+        if (isDestroyed) return
+        val state = session.state
+        screen.recordButton.setText(if (state == RecordingState.RECORDING) R.string.stop else R.string.record)
+        screen.recordButton.isEnabled = state == RecordingState.RECORDING ||
+            (state == RecordingState.IDLE && isRecoveryDone && isCameraReady)
+        screen.reportButton.visibility = if (state == RecordingState.IDLE) View.VISIBLE else View.GONE
+    }
+
+    // Toast terpisah untuk penyebab, karena toast dipotong dua baris
+    private fun showSaveResult(report: SaveReport?, error: Throwable?) {
+        val isLandscapeSaved = report?.landscapeSaved == true
+        val isPortraitSaved = report?.portraitSaved == true
+        toast(
+            getString(
+                when {
+                    isLandscapeSaved && isPortraitSaved -> R.string.both_saved
+                    isLandscapeSaved -> R.string.only_landscape_saved
+                    isPortraitSaved -> R.string.only_portrait_saved
+                    else -> R.string.recording_not_saved
+                },
+            ),
+        )
+        if (error != null) toast(getString(R.string.recording_error, error.message ?: error.javaClass.simpleName))
     }
 
     private fun hasPermissions() =
@@ -106,7 +174,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
-        stopRecording()
+        session.stop()
         camera.stop()
         pipeline?.release()
         pipeline = null
@@ -123,30 +191,13 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     private fun toggleRecording() {
-        if (recorder != null) return stopRecording()
+        if (session.state != RecordingState.IDLE) return session.stop()
         val currentPipeline = pipeline ?: return
         if (!hasPermissions()) return permissionRequest.launch(PERMISSIONS)
         // Arah dikunci saat mulai rekam
         currentPipeline.flipped = isFlipped()
-        try {
-            recorder = DualRecorder(this, currentPipeline).also { it.start() }
-            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-            screen.recordButton.setText(R.string.stop)
-            screen.reportButton.visibility = View.GONE
-        } catch (e: Exception) {
-            stopRecording()
-            toast("Gagal merekam: ${e.message}")
-        }
-    }
-
-    private fun stopRecording() {
-        val active = recorder ?: return
-        recorder = null
-        val saved = try { active.stop() } catch (e: Exception) { false }
-        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        screen.recordButton.setText(R.string.record)
-        screen.reportButton.visibility = View.VISIBLE
-        toast(if (saved) "Tersimpan di Movies/DualCam" else "Rekaman gagal disimpan")
+        recordingPipeline = currentPipeline
+        session.start()
     }
 
     private fun showDeviceReport() {
@@ -157,7 +208,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             runOnUiThread {
                 screen.reportButton.isEnabled = true
                 // Dialog tidak boleh menutupi tombol STOP kalau rekaman sudah dimulai
-                if (isFinishing || isDestroyed || recorder != null) return@runOnUiThread
+                if (isFinishing || isDestroyed || session.state != RecordingState.IDLE) return@runOnUiThread
                 AlertDialog.Builder(this)
                     .setTitle(R.string.device_report_title)
                     .setMessage(report)
@@ -180,7 +231,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     }
 
     override fun onPause() {
-        stopRecording()
+        session.stop()
         super.onPause()
     }
 
@@ -189,9 +240,12 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         super.onDestroy()
     }
 
-    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+    // Context aplikasi, karena hasil rekaman bisa datang setelah activity hancur
+    private fun toast(message: String) = Toast.makeText(applicationContext, message, Toast.LENGTH_LONG).show()
 
     private companion object {
+        // Seumur aplikasi: pemulihan milik activity baru harus antre di belakang stop milik yang lama
+        val recordingWorker = Executors.newSingleThreadExecutor()
         val PERMISSIONS = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
     }
 }

@@ -1,6 +1,7 @@
 package com.fariq.dualcam.record
 
 import android.content.Context
+import android.util.Log
 import com.fariq.dualcam.Config
 import com.fariq.dualcam.gl.RenderPipeline
 import com.fariq.dualcam.storage.VideoFile
@@ -8,34 +9,70 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Satu sesi rekaman: dua video, satu audio. */
-class DualRecorder(context: Context, private val pipeline: RenderPipeline) {
-    private val name = "KA_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-    private val landscapeWriter = Mp4Writer(VideoFile(context, "${name}_landscape"))
-    private val portraitWriter = Mp4Writer(VideoFile(context, "${name}_portrait"))
-    private val landscape = VideoEncoder(
-        Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, Config.LANDSCAPE_BITRATE, landscapeWriter,
-    )
-    private val portrait = VideoEncoder(
-        Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_BITRATE, portraitWriter,
-    )
-    private val audio = AudioEncoder(listOf(landscapeWriter, portraitWriter))
+private const val LOG_TAG = "DualRecorder"
 
+/** Satu sesi rekaman: dua video, satu audio. [onFailure] bisa datang dari thread mana pun. */
+class DualRecorder(
+    private val context: Context,
+    private val pipeline: RenderPipeline,
+    private val onFailure: (Throwable) -> Unit,
+) {
+    // Dijalankan terbalik: sumber daya yang dibuat terakhir dilepas lebih dulu
+    private val releaseSteps = mutableListOf<() -> Unit>()
+    private var isLandscapeSaved = false
+    private var isPortraitSaved = false
+
+    /** Kalau melempar, semua yang sudah dibuat sudah dilepas lagi. */
     fun start() {
-        landscape.start()
-        portrait.start()
-        audio.start()
-        pipeline.startOutputs(landscape.surface, portrait.surface)
+        try {
+            val name = "KA_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+            val landscapeWriter = createWriter("${name}_landscape") { isLandscapeSaved = it }
+            val portraitWriter = createWriter("${name}_portrait") { isPortraitSaved = it }
+            val landscape = createVideoEncoder(
+                Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, Config.LANDSCAPE_BITRATE, landscapeWriter,
+            )
+            val portrait = createVideoEncoder(
+                Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_BITRATE, portraitWriter,
+            )
+            val audio = AudioEncoder(context, listOf(landscapeWriter, portraitWriter), ::report)
+            releaseSteps += audio::stop
+            landscape.start()
+            portrait.start()
+            audio.start()
+            releaseSteps += pipeline::stopOutputs
+            pipeline.startOutputs(landscape.surface, portrait.surface, ::report)
+        } catch (e: Throwable) {
+            Log.e(LOG_TAG, "Gagal memulai rekaman", e)
+            releaseAll()
+            throw e
+        }
     }
 
-    /** @return true kalau kedua file tersimpan. */
-    fun stop(): Boolean {
-        pipeline.stopOutputs()
-        audio.stop()
-        landscape.stop()
-        portrait.stop()
-        val first = landscapeWriter.close()
-        val second = portraitWriter.close()
-        return first && second
+    fun stop(): SaveReport {
+        releaseAll()
+        return SaveReport(isLandscapeSaved, isPortraitSaved)
+    }
+
+    // File tanpa video dihapus oleh close()
+    private fun createWriter(name: String, onClosed: (isSaved: Boolean) -> Unit): Mp4Writer {
+        val writer = Mp4Writer(VideoFile(context, name))
+        releaseSteps += { onClosed(writer.close()) }
+        return writer
+    }
+
+    private fun createVideoEncoder(width: Int, height: Int, bitrate: Int, writer: Mp4Writer) =
+        VideoEncoder(width, height, bitrate, writer, ::report).also { releaseSteps += it::stop }
+
+    private fun report(error: Throwable) {
+        Log.e(LOG_TAG, "Rekaman gagal", error)
+        onFailure(error)
+    }
+
+    // Satu langkah yang gagal tidak boleh menahan penutupan file
+    private fun releaseAll() {
+        releaseSteps.asReversed().forEach { release ->
+            runCatching(release).onFailure { Log.e(LOG_TAG, "Gagal melepas sumber daya", it) }
+        }
+        releaseSteps.clear()
     }
 }
