@@ -77,6 +77,8 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     private lateinit var egl: EglCore
     private lateinit var shader: CameraShader
     private lateinit var screen: EGLSurface
+    private var timestampOverlay: TimestampOverlay? = null
+    private var isTimestampBroken = false
 
     // Input lama tetap hidup sampai kamera selesai memakainya; hanya yang terbaru digambar
     private val cameraInputs = mutableMapOf<Surface, SurfaceTexture>()
@@ -92,6 +94,9 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
 
     /** Geseran area video dan foto; boleh diubah selagi merekam. */
     @Volatile var framePosition = FramePosition()
+
+    /** Tanggal dan jam hanya dicetak di video; layar tetap bersih. */
+    @Volatile var isTimestampOn = false
 
     init {
         runBlocking {
@@ -301,10 +306,13 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     // Satu tujuan yang rusak dilepas; preview dan tujuan lain jalan terus
     private fun drawOutputs(position: FramePosition, timeNs: Long) {
         val targets = recording.iterator()
+        // Sekali per frame supaya kedua video menunjukkan detik yang sama
+        val drawnAtMs = System.currentTimeMillis()
         for (target in targets) {
             try {
                 check(egl.makeCurrent(target.surface)) { eglFailure("eglMakeCurrent") }
                 draw(target, position)
+                if (isTimestampOn) drawTimestamp(target.size, drawnAtMs)
                 check(egl.swap(target.surface, timeNs)) { eglFailure("eglSwapBuffers") }
             } catch (e: Exception) {
                 targets.remove()
@@ -323,6 +331,20 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
             landscapeCrop(sourceSize, hold, position)
         }
         shader.draw(matrix, target.size.width, target.size.height, hold, crop)
+    }
+
+    // Tulisan bukan alasan untuk kehilangan video, jadi galatnya tidak sampai ke onOutputFailure
+    private fun drawTimestamp(output: PixelSize, timeMs: Long) {
+        if (isTimestampBroken) return
+        try {
+            val overlay = timestampOverlay ?: TimestampOverlay().also { timestampOverlay = it }
+            overlay.draw(output, timeMs)
+        } catch (e: Throwable) {
+            // Termasuk OutOfMemoryError
+            Log.e(LOG_TAG, "Tulisan waktu tidak bisa digambar", e)
+            isTimestampBroken = true
+            GLES20.glDisable(GLES20.GL_BLEND)
+        }
     }
 
     /** @param onFailure dipanggil di thread render; tidak boleh menunggu apa pun. */
@@ -374,6 +396,7 @@ class RenderPipeline(preview: Surface, private var previewWidth: Int, private va
     }
 
     private fun shutDown() {
+        timestampOverlay?.release()
         egl.release()
         copyThread.quitSafely()
         thread.quitSafely()

@@ -3,6 +3,7 @@ package com.fariq.dualcam.photo
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapRegionDecoder
+import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Rect
 import android.media.ExifInterface
@@ -11,6 +12,8 @@ import android.util.Log
 import com.fariq.dualcam.FramePosition
 import com.fariq.dualcam.HoldOrientation
 import com.fariq.dualcam.PixelSize
+import com.fariq.dualcam.drawTimestamp
+import com.fariq.dualcam.formatTimestamp
 import com.fariq.dualcam.gl.FramePixels
 import com.fariq.dualcam.storage.savePhoto
 import java.util.concurrent.Executors
@@ -27,8 +30,9 @@ class PhotoSaver(private val context: Context) {
         hold: HoldOrientation,
         position: FramePosition,
         takenAtMs: Long,
+        isTimestamped: Boolean,
         onSaved: (PhotoReport) -> Unit,
-    ) = savePair(takenAtMs, Process.THREAD_PRIORITY_DEFAULT, onSaved) { isPortrait ->
+    ) = savePair(takenAtMs, isTimestamped, Process.THREAD_PRIORITY_DEFAULT, onSaved) { isPortrait ->
         val decoder = openDecoder(jpeg)
         try {
             val stored = PixelSize(decoder.width, decoder.height)
@@ -40,8 +44,14 @@ class PhotoSaver(private val context: Context) {
     }
 
     /** Dipakai selama merekam, jadi berjalan di prioritas latar. Area yang null sudah gagal diambil. */
-    fun saveFrames(landscape: FramePixels?, portrait: FramePixels?, takenAtMs: Long, onSaved: (PhotoReport) -> Unit) =
-        savePair(takenAtMs, Process.THREAD_PRIORITY_BACKGROUND, onSaved) { isPortrait ->
+    fun saveFrames(
+        landscape: FramePixels?,
+        portrait: FramePixels?,
+        takenAtMs: Long,
+        isTimestamped: Boolean,
+        onSaved: (PhotoReport) -> Unit,
+    ) =
+        savePair(takenAtMs, isTimestamped, Process.THREAD_PRIORITY_BACKGROUND, onSaved) { isPortrait ->
             val frame = checkNotNull(if (isPortrait) portrait else landscape) { "Area tidak terambil" }
             Bitmap.createBitmap(frame.size.width, frame.size.height, Bitmap.Config.ARGB_8888).apply {
                 copyPixelsFromBuffer(frame.rgba.apply { rewind() })
@@ -51,6 +61,7 @@ class PhotoSaver(private val context: Context) {
     // Satu per satu supaya hanya satu Bitmap hasil yang hidup; satu gagal, yang lain tetap disimpan
     private fun savePair(
         takenAtMs: Long,
+        isTimestamped: Boolean,
         threadPriority: Int,
         onSaved: (PhotoReport) -> Unit,
         createBitmap: (isPortrait: Boolean) -> Bitmap,
@@ -58,7 +69,8 @@ class PhotoSaver(private val context: Context) {
         worker.execute {
             Process.setThreadPriority(threadPriority)
             fun save(isPortrait: Boolean) = try {
-                val bitmap = createBitmap(isPortrait)
+                var bitmap = createBitmap(isPortrait)
+                if (isTimestamped) bitmap = stampTimestamp(bitmap, takenAtMs)
                 try {
                     savePhoto(context, bitmap, takenAtMs, isPortrait)
                 } finally {
@@ -73,6 +85,18 @@ class PhotoSaver(private val context: Context) {
             val report = PhotoReport(save(isPortrait = false), save(isPortrait = true))
             context.mainExecutor.execute { onSaved(report) }
         }
+    }
+
+    /** @return gambar bertulisan; gambar asalnya kalau tulisan gagal, supaya fotonya tetap tersimpan. */
+    private fun stampTimestamp(photo: Bitmap, takenAtMs: Long): Bitmap = try {
+        // Hasil decode bisa tidak bisa diubah; hanya saat itu disalin
+        val writable = if (photo.isMutable) photo else checkNotNull(photo.copy(Bitmap.Config.ARGB_8888, true))
+        Canvas(writable).drawTimestamp(formatTimestamp(takenAtMs), PixelSize(writable.width, writable.height))
+        if (writable !== photo) photo.recycle()
+        writable
+    } catch (e: Throwable) {
+        Log.e(LOG_TAG, "Tulisan waktu tidak bisa dicetak ke foto", e)
+        photo
     }
 
     // Pengganti newInstance tanpa isShareable baru ada di Android 12

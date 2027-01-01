@@ -28,4 +28,10 @@ class CameraSettingsTest {
         assertEquals(60, parseFps(60))
         for (stored in listOf(null, 15, "60", true)) assertEquals(30, parseFps(stored))
     }
+
+    @Test
+    fun `tanggal awalnya mati`() {
+        assertEquals(true, parseTimestampOn(true))
+        for (stored in listOf(null, 1, "true")) assertEquals(false, parseTimestampOn(stored))
+    }
 }

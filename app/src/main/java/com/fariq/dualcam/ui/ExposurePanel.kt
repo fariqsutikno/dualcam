@@ -49,6 +49,7 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
     val centerButton = link(R.string.center_frames)
     val reportButton = link(R.string.check_device)
     val preRollButton = link(R.string.pre_roll)
+    val timestampButton = link(R.string.timestamp)
     private val rulerValue = context.boldText(VALUE_TEXT_SP).apply {
         setTextColor(ACCENT_COLOR)
         // Pembaca layar sudah mendapat nilainya dari penggaris
@@ -70,13 +71,15 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
             setOnClickListener { onFpsPicked(fps) }
         }
     }
+    // Deretan sendiri: baris atas sudah penuh di HP selebar 360 dp
+    private val toggleRow = chipRow(listOf(timestampButton), VALUE_CHIP_DP)
     private val adjustmentRow = chipRow(adjustmentChips.values + trainButton, ADJUSTMENT_CHIP_DP)
     private val whiteBalanceRow = chipRow(whiteBalanceChips.values, VALUE_CHIP_DP)
     private val fpsRow = chipRow(fpsChips.values, VALUE_CHIP_DP)
 
     /** Isinya ikut berputar mengikuti cara HP dipegang. */
     val rotatingViews: List<View> = listOf(rulerValue, centerButton, preRollButton, reportButton, trainButton) +
-        adjustmentChips.values + whiteBalanceChips.values + fpsChips.values
+        timestampButton + adjustmentChips.values + whiteBalanceChips.values + fpsChips.values
 
     init {
         orientation = VERTICAL
@@ -94,6 +97,7 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
             }, LayoutParams(0, dp(TEXT_ROW_DP), 1f))
         }
         addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(toggleRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(adjustmentRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(whiteBalanceRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(fpsRow, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -129,6 +133,16 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
     fun showPreRoll(isOn: Boolean) {
         preRollButton.showSelected(isOn)
         preRollButton.contentDescription = context.getString(if (isOn) R.string.pre_roll_on else R.string.pre_roll_off)
+    }
+
+    fun showTimestamp(isOn: Boolean) {
+        timestampButton.showSelected(isOn)
+        timestampButton.contentDescription =
+            context.getString(if (isOn) R.string.timestamp_on else R.string.timestamp_off)
+    }
+
+    fun showToggles(areShown: Boolean) {
+        toggleRow.visibility = if (areShown) VISIBLE else GONE
     }
 
     /** [trainMode] null berarti HP tidak menawarkannya. */

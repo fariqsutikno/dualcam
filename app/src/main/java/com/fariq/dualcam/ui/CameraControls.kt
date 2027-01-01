@@ -25,6 +25,7 @@ class CameraControls(
     private val settings: CameraSettings,
     private val showMessage: (String) -> Unit,
     private val onStandbyTargetChanged: () -> Unit,
+    private val onTimestampToggled: (isOn: Boolean) -> Unit,
     private val onFramesMoved: (FramePosition) -> Unit,
 ) {
     private val context = screen.context
@@ -47,6 +48,7 @@ class CameraControls(
 
     val timer: TimerChoice get() = settings.timer
     val isPreRollOn: Boolean get() = settings.isPreRollOn
+    val isTimestampOn: Boolean get() = settings.isTimestampOn
     val fps: Int get() = settings.fps
 
     init {
@@ -63,6 +65,12 @@ class CameraControls(
         screen.exposurePanel.preRollButton.setOnClickListener {
             settings.isPreRollOn = !settings.isPreRollOn
             render()
+            onStandbyTargetChanged()
+        }
+        screen.exposurePanel.timestampButton.setOnClickListener {
+            settings.isTimestampOn = !settings.isTimestampOn
+            render()
+            onTimestampToggled(settings.isTimestampOn)
             onStandbyTargetChanged()
         }
         screen.adjustButton.setOnClickListener {
@@ -280,6 +288,8 @@ class CameraControls(
             (reportButton.parent as View).visibility = visibleIf(!isBusyRecording)
             (preRollButton.parent as View).visibility = visibleIf(!isBusyRecording)
             showPreRoll(settings.isPreRollOn)
+            showToggles(!isBusyRecording)
+            showTimestamp(settings.isTimestampOn)
         }
         screen.zoomPill.visibility = visibleIf(screen.zoomPill.hasChoices && !isPanelShown)
     }

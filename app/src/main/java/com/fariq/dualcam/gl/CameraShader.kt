@@ -10,7 +10,7 @@ import java.nio.FloatBuffer
 
 /** Menggambar frame kamera, diputar mengikuti cara HP dipegang dan di-crop ke areanya. */
 class CameraShader {
-    private val program = link(VERTEX, FRAGMENT)
+    private val program = linkProgram(VERTEX, FRAGMENT)
     private val aPosition = GLES20.glGetAttribLocation(program, "aPosition")
     private val uMatrix = GLES20.glGetUniformLocation(program, "uMatrix")
     private val uCrop = GLES20.glGetUniformLocation(program, "uCrop")
@@ -53,27 +53,6 @@ class CameraShader {
         GLES20.glEnableVertexAttribArray(aPosition)
         GLES20.glVertexAttribPointer(aPosition, 2, GLES20.GL_FLOAT, false, 0, quad)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
-    }
-
-    private fun link(vertex: String, fragment: String): Int {
-        val id = GLES20.glCreateProgram()
-        GLES20.glAttachShader(id, compile(GLES20.GL_VERTEX_SHADER, vertex))
-        GLES20.glAttachShader(id, compile(GLES20.GL_FRAGMENT_SHADER, fragment))
-        GLES20.glLinkProgram(id)
-        val status = IntArray(1)
-        GLES20.glGetProgramiv(id, GLES20.GL_LINK_STATUS, status, 0)
-        check(status[0] != 0) { GLES20.glGetProgramInfoLog(id) }
-        return id
-    }
-
-    private fun compile(type: Int, source: String): Int {
-        val id = GLES20.glCreateShader(type)
-        GLES20.glShaderSource(id, source)
-        GLES20.glCompileShader(id)
-        val status = IntArray(1)
-        GLES20.glGetShaderiv(id, GLES20.GL_COMPILE_STATUS, status, 0)
-        check(status[0] != 0) { GLES20.glGetShaderInfoLog(id) }
-        return id
     }
 
     private companion object {

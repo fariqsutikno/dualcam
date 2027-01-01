@@ -130,6 +130,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         countdown = createCountdown()
         controls = CameraControls(
             screen, camera, CameraSettings(this), ::tell, onStandbyTargetChanged = ::updateStandby,
+            onTimestampToggled = { pipeline?.isTimestampOn = it },
         ) { pipeline?.framePosition = it }
         showRecordingState()
         screen.preview.holder.addCallback(this)
@@ -199,6 +200,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val source: PixelSize,
         val hold: HoldOrientation,
         val fps: Int,
+        // Rekaman mundur yang sudah tertahan tidak boleh memakai pilihan tanggal yang lama
+        val isTimestampOn: Boolean,
     )
 
     private fun createStandby(): Standby<StandbyTarget, DualRecorder> {
@@ -228,7 +231,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun updateStandby() {
         val isWanted = controls.isPreRollOn && isOnScreen && hasPermissions() && isCameraReady &&
             isRecoveryDone && session.state == RecordingState.IDLE
-        standby.update(pipeline?.takeIf { isWanted }?.let { StandbyTarget(it, it.sourceSize, it.hold, controls.fps) })
+        val target = pipeline?.takeIf { isWanted }
+        standby.update(
+            target?.let { StandbyTarget(it, it.sourceSize, it.hold, controls.fps, controls.isTimestampOn) },
+        )
     }
 
     // Antre di worker yang sama dengan rekaman, supaya file yang sedang direkam tidak ikut dipulihkan
@@ -406,6 +412,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         pipeline = RenderPipeline(holder.surface, width, height).also {
             it.hold = sensedHold
             it.framePosition = controls.framePosition
+            it.isTimestampOn = controls.isTimestampOn
         }
         startCamera()
     }
@@ -448,6 +455,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val hold = currentPipeline.hold
         val position = currentPipeline.framePosition
         val takenAtMs = System.currentTimeMillis()
+        val isTimestamped = controls.isTimestampOn
         isCapturingPhoto = true
         unsavedPhotos++
         showRecordingState()
@@ -457,7 +465,9 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             val sensorOrientation = camera.sensorOrientation
             camera.takePhoto(
                 onJpeg = {
-                    photoSaver.saveJpeg(it, sensorOrientation, hold, position, takenAtMs, ::showPhotoResult)
+                    photoSaver.saveJpeg(
+                        it, sensorOrientation, hold, position, takenAtMs, isTimestamped, ::showPhotoResult,
+                    )
                     finishPhotoCapture()
                 },
                 onFailure = {
@@ -468,7 +478,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             )
         } else {
             currentPipeline.captureFrame(hold, position) { landscape, portrait ->
-                photoSaver.saveFrames(landscape, portrait, takenAtMs, ::showPhotoResult)
+                photoSaver.saveFrames(landscape, portrait, takenAtMs, isTimestamped, ::showPhotoResult)
                 runOnUiThread(::finishPhotoCapture)
             }
         }
