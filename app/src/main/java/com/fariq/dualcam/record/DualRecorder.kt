@@ -2,9 +2,11 @@ package com.fariq.dualcam.record
 
 import android.content.Context
 import android.util.Log
-import com.fariq.dualcam.Config
+import com.fariq.dualcam.VideoSize
 import com.fariq.dualcam.gl.RenderPipeline
+import com.fariq.dualcam.gl.VideoOutput
 import com.fariq.dualcam.storage.VideoFile
+import com.fariq.dualcam.videoSize
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -28,19 +30,20 @@ class DualRecorder(
             val name = "KA_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
             val landscapeWriter = createWriter("${name}_landscape") { landscapeOutcome = it }
             val portraitWriter = createWriter("${name}_portrait") { portraitOutcome = it }
-            val landscape = createVideoEncoder(
-                Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, Config.LANDSCAPE_BITRATE, landscapeWriter,
-            )
-            val portrait = createVideoEncoder(
-                Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_BITRATE, portraitWriter,
-            )
+            val source = pipeline.sourceSize
+            val hold = pipeline.hold
+            val landscape = createVideoEncoder(videoSize(source, isPortrait = false, hold), landscapeWriter)
+            val portrait = createVideoEncoder(videoSize(source, isPortrait = true, hold), portraitWriter)
             val audio = AudioEncoder(listOf(landscapeWriter, portraitWriter), ::report)
             releaseSteps += audio::stop
             landscape.start()
             portrait.start()
             audio.start()
             releaseSteps += pipeline::stopOutputs
-            pipeline.startOutputs(landscape.surface, portrait.surface) { isPortrait, error ->
+            pipeline.startOutputs(
+                VideoOutput(landscape.surface, landscape.size),
+                VideoOutput(portrait.surface, portrait.size),
+            ) { isPortrait, error ->
                 (if (isPortrait) portraitWriter else landscapeWriter).markBroken()
                 report(error)
             }
@@ -63,8 +66,17 @@ class DualRecorder(
         return writer
     }
 
-    private fun createVideoEncoder(width: Int, height: Int, bitrate: Int, writer: Mp4Writer) =
-        VideoEncoder(width, height, bitrate, writer, ::report).also { releaseSteps += it::stop }
+    private fun createVideoEncoder(video: VideoSize, writer: Mp4Writer): VideoEncoder {
+        val encoder = try {
+            VideoEncoder(video.pixels, video.bitrate, writer, ::report)
+        } catch (e: Exception) {
+            val fallback = video.fallback ?: throw e
+            Log.w(LOG_TAG, "Encoder menolak ${video.pixels}, memakai ${fallback.pixels}", e)
+            return createVideoEncoder(fallback, writer)
+        }
+        releaseSteps += encoder::stop
+        return encoder
+    }
 
     private fun report(error: Throwable) {
         Log.e(LOG_TAG, "Rekaman gagal", error)

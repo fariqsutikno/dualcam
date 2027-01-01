@@ -32,7 +32,7 @@ Catatan: tetap di luar garis aman dan jangan berdiri di area rel.
 | --- | --- |
 | `MainActivity.kt` | Izin dan penghubung semua bagian |
 | `Config.kt` | Resolusi, bitrate, fps |
-| `camera/CameraController.kt` | Buka kamera belakang lewat CameraX |
+| `camera/CameraController.kt` | Buka kamera belakang lewat Camera2, pilih ukuran |
 | `camera/DeviceReport.kt` | Laporan "Cek HP" |
 | `gl/` | Gambar satu frame ke layar dan dua encoder, termasuk crop |
 | `record/` | Urutan mulai/berhenti, encode video dan audio, tulis MP4 |

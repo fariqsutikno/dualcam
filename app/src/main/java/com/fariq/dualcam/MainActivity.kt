@@ -3,16 +3,14 @@ package com.fariq.dualcam
 import android.Manifest
 import android.app.AlertDialog
 import android.content.Intent
-import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
-import android.hardware.display.DisplayManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.Surface
+import android.view.OrientationEventListener
 import android.view.SurfaceHolder
 import android.view.View
 import android.view.WindowManager
@@ -50,6 +48,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     private var isCameraReady = false
     private val statusUpdates = Handler(Looper.getMainLooper())
     private var lastFreeBytes = 0L
+    private var totalBitrate = 0
+    private lateinit var orientationListener: OrientationEventListener
+    // Arah menurut sensor; baru diterapkan saat tidak merekam
+    private var sensedHold = HoldOrientation.UPRIGHT
 
     private val permissionRequest =
         registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
@@ -62,20 +64,10 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             }
         }
 
-    // Putar 180 derajat antar landscape tidak memicu callback lain
-    private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayChanged(displayId: Int) {
-            if (session.state == RecordingState.IDLE) pipeline?.flipped = isFlipped()
-        }
-
-        override fun onDisplayAdded(displayId: Int) = Unit
-        override fun onDisplayRemoved(displayId: Int) = Unit
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        getSystemService(DisplayManager::class.java).registerDisplayListener(displayListener, null)
+        orientationListener = watchOrientation()
         screen = CameraScreen(this)
         setContentView(screen)
         session = createSession()
@@ -88,16 +80,32 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
             },
             onReadyChanged = { isReady ->
                 isCameraReady = isReady
+                if (isReady) pipeline?.let { screen.showSource(it.sourceSize) }
                 showRecordingState()
             },
         )
         showRecordingState()
-        screen.preview.holder.setFixedSize(1280, 720)
         screen.preview.holder.addCallback(this)
         screen.recordButton.setOnClickListener { toggleRecording() }
         screen.reportButton.setOnClickListener { showDeviceReport() }
         if (!hasPermissions()) permissionRequest.launch(PERMISSIONS)
         recoverUnfinishedVideos()
+    }
+
+    private fun watchOrientation() = object : OrientationEventListener(this) {
+        override fun onOrientationChanged(orientation: Int) {
+            val next = nextHoldOrientation(sensedHold, orientation)
+            if (next == sensedHold) return
+            sensedHold = next
+            applyHold()
+        }
+    }
+
+    // Arah dibekukan dari STARTING sampai IDLE
+    private fun applyHold() {
+        if (session.state != RecordingState.IDLE) return
+        pipeline?.hold = sensedHold
+        screen.showHold(sensedHold)
     }
 
     private fun createSession(): RecordingSession {
@@ -111,12 +119,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
                 recorder::stop
             },
             onStateChanged = { state ->
-                if (state == RecordingState.STARTING) {
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
-                } else if (state == RecordingState.IDLE) {
-                    requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                    pipeline?.flipped = isFlipped()
-                }
+                applyHold()
                 showRecordingState()
                 if (state == RecordingState.RECORDING) startStatusUpdates() else stopStatusUpdates()
             },
@@ -174,7 +177,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         screen.recordingStatus.text = getString(
             R.string.recording_status,
             formatDuration(elapsedSeconds),
-            formatDuration(remainingRecordingSeconds(lastFreeBytes, Config.TOTAL_BITRATE)),
+            formatDuration(remainingRecordingSeconds(lastFreeBytes, totalBitrate)),
         )
     }
 
@@ -217,8 +220,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
     override fun surfaceCreated(holder: SurfaceHolder) = Unit
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-        if (pipeline != null) return
-        pipeline = RenderPipeline(holder.surface, width, height).also { it.flipped = isFlipped() }
+        pipeline?.let { return it.resizePreview(width, height) }
+        pipeline = RenderPipeline(holder.surface, width, height).also { it.hold = sensedHold }
         startCamera()
     }
 
@@ -234,11 +237,6 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (hasPermissions()) camera.start(target)
     }
 
-    private fun isFlipped(): Boolean {
-        @Suppress("DEPRECATION")
-        return windowManager.defaultDisplay.rotation == Surface.ROTATION_270
-    }
-
     private fun toggleRecording() {
         if (session.state != RecordingState.IDLE) return session.stop()
         val currentPipeline = pipeline ?: return
@@ -247,8 +245,7 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         if (lastFreeBytes < MIN_FREE_TO_START_BYTES) {
             return toast(getString(R.string.storage_too_low_to_record, MIN_FREE_TO_START_BYTES / BYTES_PER_MB))
         }
-        // Arah dikunci saat mulai rekam
-        currentPipeline.flipped = isFlipped()
+        totalBitrate = recordingBitrate(currentPipeline.sourceSize, currentPipeline.hold)
         recordingPipeline = currentPipeline
         session.start()
     }
@@ -279,18 +276,23 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     override fun onResume() {
         super.onResume()
-        pipeline?.flipped = isFlipped()
+        orientationListener.enable()
         startCamera()
     }
 
     override fun onPause() {
         session.stop()
+        orientationListener.disable()
         super.onPause()
+    }
+
+    override fun onStop() {
+        camera.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
         statusUpdates.removeCallbacksAndMessages(null)
-        getSystemService(DisplayManager::class.java).unregisterDisplayListener(displayListener)
         super.onDestroy()
     }
 

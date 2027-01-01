@@ -9,13 +9,21 @@ import android.view.View
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
+import com.fariq.dualcam.HoldOrientation
+import com.fariq.dualcam.PixelSize
 import com.fariq.dualcam.R
 
 private const val RECORDING_DOT_SIZE_PX = 24
 private const val STATUS_PADDING_PX = 24
 private const val STATUS_BACKGROUND_ALPHA = 160
+private const val CONTROL_MARGIN_PX = 48
+// Cukup jauh dari tepi atas supaya status tidak terpotong saat diputar
+private const val STATUS_TOP_MARGIN_PX = 144
+private const val PREVIEW_BUFFER_WIDTH_PX = 720
+// Rasio sebelum kamera melaporkan ukurannya
+private val DEFAULT_SOURCE = PixelSize(4, 3)
 
-/** Tampilan: preview 16:9, garis bantu, status rekam, tombol rekam dan cek HP. */
+/** Tampilan: preview seluruh sumber, garis bantu, status rekam, tombol rekam dan cek HP. */
 class CameraScreen(context: Context) : FrameLayout(context) {
     val preview = SurfaceView(context)
     val recordButton = Button(context).apply { setText(R.string.record) }
@@ -36,36 +44,50 @@ class CameraScreen(context: Context) : FrameLayout(context) {
         visibility = View.GONE
     }
     private val guide = GuideView(context)
+    private var source = DEFAULT_SOURCE
 
     init {
         setBackgroundColor(Color.BLACK)
         addView(preview, LayoutParams(0, 0, Gravity.CENTER))
         addView(guide, LayoutParams(0, 0, Gravity.CENTER))
-        // Kiri atas: paling jauh dari garis bantu portrait di tengah
         addView(recordingStatus, LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.START or Gravity.TOP,
-        ).apply {
-            marginStart = 48
-            topMargin = 48
-        })
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.TOP,
+        ).apply { topMargin = STATUS_TOP_MARGIN_PX })
         addView(recordButton, LayoutParams(
-            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.CENTER_VERTICAL,
-        ).apply { marginEnd = 48 })
+            LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL or Gravity.BOTTOM,
+        ).apply { bottomMargin = CONTROL_MARGIN_PX })
         addView(reportButton, LayoutParams(
             LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, Gravity.END or Gravity.TOP,
         ).apply {
-            marginEnd = 48
-            topMargin = 48
+            marginEnd = CONTROL_MARGIN_PX
+            topMargin = CONTROL_MARGIN_PX
         })
+        showSource(DEFAULT_SOURCE)
+    }
+
+    /** Preview mengikuti rasio sumber kamera, berdiri sepanjang badan HP. */
+    fun showSource(size: PixelSize) {
+        source = size
+        guide.source = size
+        preview.holder.setFixedSize(PREVIEW_BUFFER_WIDTH_PX, PREVIEW_BUFFER_WIDTH_PX * size.width / size.height)
+        requestLayout()
+    }
+
+    /** Layar tidak disusun ulang; hanya tulisannya yang berputar. */
+    fun showHold(hold: HoldOrientation) {
+        guide.hold = hold
+        for (view in listOf<View>(recordButton, reportButton, recordingStatus)) {
+            view.rotation = hold.viewRotationDegrees.toFloat()
+        }
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)
-        val previewWidth = minOf(width, height * 16 / 9)
+        val previewWidth = minOf(width, height * source.height / source.width)
         for (view in listOf<View>(preview, guide)) {
             view.layoutParams.width = previewWidth
-            view.layoutParams.height = previewWidth * 9 / 16
+            view.layoutParams.height = previewWidth * source.width / source.height
         }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }

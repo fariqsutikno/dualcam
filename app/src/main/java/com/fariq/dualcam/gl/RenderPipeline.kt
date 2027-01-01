@@ -6,37 +6,25 @@ import android.opengl.EGLSurface
 import android.os.Handler
 import android.os.HandlerThread
 import android.view.Surface
-import com.fariq.dualcam.Config
+import com.fariq.dualcam.CenterCrop
+import com.fariq.dualcam.HoldOrientation
+import com.fariq.dualcam.PixelSize
+import com.fariq.dualcam.landscapeCrop
+import com.fariq.dualcam.portraitCrop
 import java.util.concurrent.CountDownLatch
-
-/** Bagian tengah sumber yang dipakai, dalam sumbu frame landscape (1 = penuh). */
-data class SourceCrop(val x: Float, val y: Float)
-
-/** Potong, bukan gepengkan, sumber yang rasionya beda dari frame landscape. */
-fun cropToLandscape(sourceWidth: Int, sourceHeight: Int): SourceCrop {
-    val sourceAspect = sourceWidth.toFloat() / sourceHeight
-    val frameAspect = Config.LANDSCAPE_WIDTH.toFloat() / Config.LANDSCAPE_HEIGHT
-    return SourceCrop(
-        x = minOf(1f, frameAspect / sourceAspect),
-        y = minOf(1f, sourceAspect / frameAspect),
-    )
-}
 
 /** Pipeline dilepas, biasanya karena aplikasi ditinggalkan saat rekaman masih disiapkan. */
 class PipelineReleasedException : IllegalStateException("Pipeline sudah dilepas")
+
+/** Surface encoder beserta ukuran gambarnya. */
+class VideoOutput(val surface: Surface, val size: PixelSize)
 
 /**
  * Satu frame kamera digambar ke layar, encoder landscape, dan encoder portrait.
  * Boleh dipanggil dari thread mana pun; semua state hanya disentuh di thread render.
  */
-class RenderPipeline(preview: Surface, private val previewWidth: Int, private val previewHeight: Int) {
-    private class Target(
-        val surface: EGLSurface,
-        val width: Int,
-        val height: Int,
-        val crop: Float,
-        val isPortrait: Boolean = false,
-    )
+class RenderPipeline(preview: Surface, private var previewWidth: Int, private var previewHeight: Int) {
+    private class Target(val surface: EGLSurface, val size: PixelSize, val isPortrait: Boolean)
 
     private val thread = HandlerThread("render").apply { start() }
     private val handler = Handler(thread.looper)
@@ -47,21 +35,25 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
 
     private lateinit var egl: EglCore
     private lateinit var shader: CameraShader
-    private lateinit var screen: Target
+    private lateinit var screen: EGLSurface
 
     // Input lama tetap hidup sampai kamera selesai memakainya; hanya yang terbaru digambar
     private val cameraInputs = mutableMapOf<Surface, SurfaceTexture>()
     private var drawnTexture: SurfaceTexture? = null
-    private var sourceCrop = SourceCrop(1f, 1f)
     private var isReleased = false
 
-    @Volatile var flipped = false
+    /** Ukuran sumber kamera yang sedang digambar. */
+    @Volatile var sourceSize = PixelSize(1920, 1080)
+        private set
+
+    /** Menentukan hasil rekaman; layar selalu digambar tegak. Jangan diubah selama merekam. */
+    @Volatile var hold = HoldOrientation.UPRIGHT
 
     init {
         runBlocking {
             egl = EglCore()
-            screen = Target(egl.createWindow(preview), previewWidth, previewHeight, 1f)
-            egl.makeCurrent(screen.surface)
+            screen = egl.createWindow(preview)
+            egl.makeCurrent(screen)
             shader = CameraShader()
         }
     }
@@ -75,10 +67,17 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
             texture.setDefaultBufferSize(width, height)
             texture.setOnFrameAvailableListener({ drawFrame(it) }, handler)
             drawnTexture = texture
-            sourceCrop = cropToLandscape(width, height)
+            sourceSize = PixelSize(width, height)
             surface = Surface(texture).also { cameraInputs[it] = texture }
         }
         return surface
+    }
+
+    fun resizePreview(width: Int, height: Int) {
+        runBlocking {
+            previewWidth = width
+            previewHeight = height
+        }
     }
 
     /** Dipanggil setelah kamera menyatakan selesai memakai [surface]. */
@@ -94,13 +93,13 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
 
     private fun drawFrame(source: SurfaceTexture) {
         if (isReleased || source !in cameraInputs.values) return
-        egl.makeCurrent(screen.surface)
+        egl.makeCurrent(screen)
         // Input lama tetap dikuras supaya kamera tidak tertahan saat menutupnya
         source.updateTexImage()
         if (source !== drawnTexture) return
         source.getTransformMatrix(matrix)
-        draw(screen)
-        egl.swap(screen.surface)
+        shader.draw(matrix, previewWidth, previewHeight, HoldOrientation.UPRIGHT, CenterCrop(1f, 1f))
+        egl.swap(screen)
         if (recording.isNotEmpty()) drawOutputs(frameClock.timeNs(source.timestamp, System.nanoTime()))
     }
 
@@ -122,26 +121,27 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
 
     private fun eglFailure(call: String) = "$call gagal (0x${Integer.toHexString(EGL14.eglGetError())})"
 
-    private fun draw(target: Target) = shader.draw(
-        matrix, target.width, target.height, target.crop * sourceCrop.x, sourceCrop.y, flipped,
-    )
+    private fun draw(target: Target) {
+        val crop = if (target.isPortrait) portraitCrop(sourceSize, hold) else landscapeCrop(sourceSize, hold)
+        shader.draw(matrix, target.size.width, target.size.height, hold, crop)
+    }
 
     /** @param onFailure dipanggil di thread render; tidak boleh menunggu apa pun. */
-    fun startOutputs(landscape: Surface, portrait: Surface, onFailure: (isPortrait: Boolean, Throwable) -> Unit) {
+    fun startOutputs(landscape: VideoOutput, portrait: VideoOutput, onFailure: (isPortrait: Boolean, Throwable) -> Unit) {
         val isPosted = runBlocking {
             if (isReleased) throw PipelineReleasedException()
             frameClock = FrameClock()
             onOutputFailure = onFailure
-            addOutput(landscape, Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, 1f, isPortrait = false)
-            addOutput(portrait, Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_CROP, isPortrait = true)
+            addOutput(landscape, isPortrait = false)
+            addOutput(portrait, isPortrait = true)
         }
         if (!isPosted) throw PipelineReleasedException()
     }
 
-    private fun addOutput(surface: Surface, width: Int, height: Int, crop: Float, isPortrait: Boolean) {
-        val window = egl.createWindow(surface)
+    private fun addOutput(output: VideoOutput, isPortrait: Boolean) {
+        val window = egl.createWindow(output.surface)
         check(window != EGL14.EGL_NO_SURFACE) { eglFailure("eglCreateWindowSurface") }
-        recording += Target(window, width, height, crop, isPortrait)
+        recording += Target(window, output.size, isPortrait)
     }
 
     fun stopOutputs() {
@@ -155,7 +155,7 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
             isReleased = true
             cameraInputs.values.forEach { it.setOnFrameAvailableListener(null) }
             destroyOutputs()
-            egl.destroy(screen.surface)
+            egl.destroy(screen)
             if (cameraInputs.isEmpty()) shutDown()
         }
     }
