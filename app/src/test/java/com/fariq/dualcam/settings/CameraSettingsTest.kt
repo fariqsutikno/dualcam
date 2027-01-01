@@ -34,4 +34,10 @@ class CameraSettingsTest {
         assertEquals(true, parseTimestampOn(true))
         for (stored in listOf(null, 1, "true")) assertEquals(false, parseTimestampOn(stored))
     }
+
+    @Test
+    fun `hemat awalnya mati`() {
+        assertEquals(true, parseEconomyOn(true))
+        for (stored in listOf(null, 1, "true")) assertEquals(false, parseEconomyOn(stored))
+    }
 }

@@ -60,6 +60,7 @@ class CameraController(
         }
 
     val fps: Int get() = settings.fps
+    private var isEconomyOn = false
     val manualExposure: ManualExposure? get() = settings.manualExposure
     val whiteBalance: WhiteBalance get() = settings.whiteBalance
 
@@ -81,7 +82,7 @@ class CameraController(
     fun start(pipeline: RenderPipeline) {
         if (current?.pipeline === pipeline) return
         stop()
-        val connection = Connection(pipeline).also { current = it }
+        val connection = Connection(pipeline, isEconomyOn).also { current = it }
         cameraHandler.post(connection::open)
     }
 
@@ -93,6 +94,15 @@ class CameraController(
         current = null
         canTakeFullPhoto = false
         onReadyChanged(false)
+    }
+
+    /** Ukuran sumber hanya bisa diganti dengan menutup lalu membuka kamera lagi. */
+    fun setEconomy(isOn: Boolean) {
+        if (isOn == isEconomyOn) return
+        isEconomyOn = isOn
+        val pipeline = current?.pipeline ?: return
+        stop()
+        start(pipeline)
     }
 
     /** Tepat satu dari kedua callback dipanggil, di thread utama. */
@@ -156,7 +166,10 @@ class CameraController(
     private class PhotoRequest(val onJpeg: (ByteArray) -> Unit, val onFailure: (Throwable) -> Unit)
 
     /** Satu kali buka kamera, dari openCamera sampai onClosed. */
-    private inner class Connection(val pipeline: RenderPipeline) : CameraDevice.StateCallback() {
+    private inner class Connection(
+        val pipeline: RenderPipeline,
+        private val isEconomy: Boolean,
+    ) : CameraDevice.StateCallback() {
         private var device: CameraDevice? = null
         private var isClosing = false
         // Termasuk milik kombinasi yang ditolak; semua baru dilepas setelah kamera tertutup
@@ -237,7 +250,7 @@ class CameraController(
             val jpegSizes = listOf(
                 map.getOutputSizes(ImageFormat.JPEG), map.getHighResolutionOutputSizes(ImageFormat.JPEG),
             ).flatMap { it.orEmpty().toList() }.map { PixelSize(it.width, it.height) }
-            candidates = rankSessions(streams, jpegSizes).iterator()
+            candidates = rankSessions(streams, jpegSizes, isEconomy).iterator()
             streamDurations = streams.associate { it.size to it.minFrameDurationNs }
             limits = CameraLimits(characteristics)
         }

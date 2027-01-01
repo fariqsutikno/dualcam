@@ -53,6 +53,7 @@ class CameraControls(
 
     init {
         camera.setFps(settings.fps)
+        camera.setEconomy(settings.isEconomyOn)
         screen.flashButton.setOnClickListener { toggleFlash() }
         screen.timerButton.setOnClickListener {
             settings.timer = TimerChoice.entries[(settings.timer.ordinal + 1) % TimerChoice.entries.size]
@@ -72,6 +73,11 @@ class CameraControls(
             render()
             onTimestampToggled(settings.isTimestampOn)
             onStandbyTargetChanged()
+        }
+        screen.exposurePanel.economyButton.setOnClickListener {
+            settings.isEconomyOn = !settings.isEconomyOn
+            camera.setEconomy(settings.isEconomyOn)
+            render()
         }
         screen.adjustButton.setOnClickListener {
             isPanelOpen = !isPanelOpen
@@ -290,6 +296,7 @@ class CameraControls(
             showPreRoll(settings.isPreRollOn)
             showToggles(!isBusyRecording)
             showTimestamp(settings.isTimestampOn)
+            showEconomy(settings.isEconomyOn)
         }
         screen.zoomPill.visibility = visibleIf(screen.zoomPill.hasChoices && !isPanelShown)
     }

@@ -50,6 +50,7 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
     val reportButton = link(R.string.check_device)
     val preRollButton = link(R.string.pre_roll)
     val timestampButton = link(R.string.timestamp)
+    val economyButton = link(R.string.economy)
     private val rulerValue = context.boldText(VALUE_TEXT_SP).apply {
         setTextColor(ACCENT_COLOR)
         // Pembaca layar sudah mendapat nilainya dari penggaris
@@ -72,14 +73,14 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
         }
     }
     // Deretan sendiri: baris atas sudah penuh di HP selebar 360 dp
-    private val toggleRow = chipRow(listOf(timestampButton), VALUE_CHIP_DP)
+    private val toggleRow = chipRow(listOf(timestampButton, economyButton), VALUE_CHIP_DP)
     private val adjustmentRow = chipRow(adjustmentChips.values + trainButton, ADJUSTMENT_CHIP_DP)
     private val whiteBalanceRow = chipRow(whiteBalanceChips.values, VALUE_CHIP_DP)
     private val fpsRow = chipRow(fpsChips.values, VALUE_CHIP_DP)
 
     /** Isinya ikut berputar mengikuti cara HP dipegang. */
     val rotatingViews: List<View> = listOf(rulerValue, centerButton, preRollButton, reportButton, trainButton) +
-        timestampButton + adjustmentChips.values + whiteBalanceChips.values + fpsChips.values
+        timestampButton + economyButton + adjustmentChips.values + whiteBalanceChips.values + fpsChips.values
 
     init {
         orientation = VERTICAL
@@ -139,6 +140,12 @@ class ExposurePanel(context: Context) : LinearLayout(context) {
         timestampButton.showSelected(isOn)
         timestampButton.contentDescription =
             context.getString(if (isOn) R.string.timestamp_on else R.string.timestamp_off)
+    }
+
+    fun showEconomy(isOn: Boolean) {
+        economyButton.showSelected(isOn)
+        economyButton.contentDescription =
+            context.getString(if (isOn) R.string.economy_on else R.string.economy_off)
     }
 
     fun showToggles(areShown: Boolean) {

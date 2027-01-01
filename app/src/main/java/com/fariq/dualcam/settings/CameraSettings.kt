@@ -14,9 +14,11 @@ fun parsePreRollOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
 fun parseTimestampOn(stored: Any?): Boolean = stored as? Boolean ?: false
 
+fun parseEconomyOn(stored: Any?): Boolean = stored as? Boolean ?: false
+
 fun parseFps(stored: Any?): Int = Config.FPS_CHOICES.firstOrNull { it == stored } ?: Config.DEFAULT_FPS
 
-/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, rekam mundur, fps, dan tanggal yang disimpan. */
+/** Satu-satunya pemakai SharedPreferences. Hanya grid, timer, rekam mundur, fps, tanggal, dan hemat yang disimpan. */
 class CameraSettings(context: Context) {
     private val preferences = context.getSharedPreferences("camera", Context.MODE_PRIVATE)
 
@@ -37,12 +39,17 @@ class CameraSettings(context: Context) {
         get() = parseTimestampOn(preferences.all[KEY_TIMESTAMP])
         set(value) = preferences.edit().putBoolean(KEY_TIMESTAMP, value).apply()
 
+    var isEconomyOn: Boolean
+        get() = parseEconomyOn(preferences.all[KEY_ECONOMY])
+        set(value) = preferences.edit().putBoolean(KEY_ECONOMY, value).apply()
+
     var fps: Int
         get() = parseFps(preferences.all[KEY_FPS])
         set(value) = preferences.edit().putInt(KEY_FPS, value).apply()
 
     private companion object {
         const val KEY_FPS = "fps"
+        const val KEY_ECONOMY = "economy"
         const val KEY_TIMESTAMP = "timestamp"
         const val KEY_PRE_ROLL = "pre_roll"
         const val KEY_GRID = "grid"

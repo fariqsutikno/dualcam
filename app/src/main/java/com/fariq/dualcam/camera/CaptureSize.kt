@@ -30,8 +30,11 @@ fun selectableFps(fixedRates: List<Int>, minFrameDurationNs: Long): List<Int> = 
     it == Config.DEFAULT_FPS || (it in fixedRates && canRun(minFrameDurationNs, it))
 }
 
-/** Ukuran sumber dalam urutan percobaan. */
-fun rankStreamSizes(available: List<StreamSize>): List<PixelSize> {
+/**
+ * Ukuran sumber dalam urutan percobaan. [isEconomy] melewati sumber tajam, kecuali kalau HP tidak
+ * punya yang lain.
+ */
+fun rankStreamSizes(available: List<StreamSize>, isEconomy: Boolean = false): List<PixelSize> {
     val usable = available
         .filter { canRun(it.minFrameDurationNs, Config.DEFAULT_FPS) }
         .map { it.size }
@@ -41,15 +44,20 @@ fun rankStreamSizes(available: List<StreamSize>): List<PixelSize> {
         it.height >= SHARP_MIN_SHORT_SIDE && it.width <= MAX_STREAM.width && it.height <= MAX_STREAM.height
     }
     val smaller = usable.lastOrNull { countPixels(it) < countPixels(FALLBACK_STREAM) }
-    return sharp + listOfNotNull(FALLBACK_STREAM.takeIf { it in usable }, smaller)
+    val modest = listOfNotNull(FALLBACK_STREAM.takeIf { it in usable }, smaller)
+    return if (isEconomy && modest.isNotEmpty()) modest else sharp + modest
 }
 
 fun choosePhotoSize(available: List<PixelSize>, stream: PixelSize): PixelSize? = available
     .filter { hasRatio(it, stream.width.toFloat() / stream.height) && countPixels(it) <= MAX_PHOTO_PIXELS }
     .maxByOrNull(::countPixels)
 
-fun rankSessions(streams: List<StreamSize>, jpegSizes: List<PixelSize>): List<SessionSizes> {
-    val ranked = rankStreamSizes(streams)
+fun rankSessions(
+    streams: List<StreamSize>,
+    jpegSizes: List<PixelSize>,
+    isEconomy: Boolean = false,
+): List<SessionSizes> {
+    val ranked = rankStreamSizes(streams, isEconomy)
     val withPhoto = ranked.mapNotNull { stream ->
         choosePhotoSize(jpegSizes, stream)?.let { SessionSizes(stream, it) }
     }

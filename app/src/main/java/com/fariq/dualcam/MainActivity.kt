@@ -272,6 +272,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         )
         screen.photoButton.isEnabled = counting != Shutter.RECORD && isCameraReady && canQueuePhoto() &&
             (state == RecordingState.IDLE || isRecording)
+        // Membuka ulang kamera akan menggagalkan foto yang sedang diambil
+        screen.exposurePanel.economyButton.isEnabled = !isCapturingPhoto
         screen.thumbnail.isEnabled = state == RecordingState.IDLE
         screen.thumbnail.alpha = if (screen.thumbnail.isEnabled) 1f else DISABLED_ALPHA
         // Selama merekam tempat gambar kecil dipakai tombol jeda
