@@ -21,6 +21,14 @@
     <string name="only_portrait_saved">Hanya portrait tersimpan. Landscape gagal</string>
     <string name="recording_not_saved">Rekaman gagal disimpan</string>
     <string name="recording_error">Penyebab: %1$s</string>
-    <string name="microphone_unavailable">Mikrofon tidak bisa dipakai</string>
-    <string name="microphone_read_failed">Mikrofon gagal dibaca (%1$d)</string>
+    <string name="landscape_cut_short">Portrait tersimpan. Landscape terpotong karena gagal di tengah rekaman</string>
+    <string name="portrait_cut_short">Landscape tersimpan. Portrait terpotong karena gagal di tengah rekaman</string>
+    <string name="both_cut_short">Landscape dan portrait terpotong karena gagal di tengah rekaman</string>
+    <string name="only_landscape_cut_short">Hanya landscape tersimpan, terpotong. Portrait gagal</string>
+    <string name="only_portrait_cut_short">Hanya portrait tersimpan, terpotong. Landscape gagal</string>
+    <string name="cause_microphone">Mikrofon tidak bisa dipakai</string>
+    <string name="cause_storage">Gagal menulis ke penyimpanan</string>
+    <string name="cause_landscape">Versi landscape gagal diproses</string>
+    <string name="cause_portrait">Versi portrait gagal diproses</string>
+    <string name="cause_unknown">Terjadi kesalahan saat merekam</string>
 </resources>

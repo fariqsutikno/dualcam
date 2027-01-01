@@ -22,19 +22,28 @@ fun cropToLandscape(sourceWidth: Int, sourceHeight: Int): SourceCrop {
     )
 }
 
+/** Pipeline dilepas, biasanya karena aplikasi ditinggalkan saat rekaman masih disiapkan. */
+class PipelineReleasedException : IllegalStateException("Pipeline sudah dilepas")
+
 /**
  * Satu frame kamera digambar ke layar, encoder landscape, dan encoder portrait.
  * Boleh dipanggil dari thread mana pun; semua state hanya disentuh di thread render.
  */
 class RenderPipeline(preview: Surface, private val previewWidth: Int, private val previewHeight: Int) {
-    private class Target(val surface: EGLSurface, val width: Int, val height: Int, val crop: Float)
+    private class Target(
+        val surface: EGLSurface,
+        val width: Int,
+        val height: Int,
+        val crop: Float,
+        val isPortrait: Boolean = false,
+    )
 
     private val thread = HandlerThread("render").apply { start() }
     private val handler = Handler(thread.looper)
     private val matrix = FloatArray(16)
     private val recording = mutableListOf<Target>()
     private var frameClock = FrameClock()
-    private var onOutputFailure: (Throwable) -> Unit = {}
+    private var onOutputFailure: (isPortrait: Boolean, Throwable) -> Unit = { _, _ -> }
 
     private lateinit var egl: EglCore
     private lateinit var shader: CameraShader
@@ -106,7 +115,7 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
             } catch (e: Exception) {
                 targets.remove()
                 egl.destroy(target.surface)
-                onOutputFailure(e)
+                onOutputFailure(target.isPortrait, e)
             }
         }
     }
@@ -118,21 +127,21 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
     )
 
     /** @param onFailure dipanggil di thread render; tidak boleh menunggu apa pun. */
-    fun startOutputs(landscape: Surface, portrait: Surface, onFailure: (Throwable) -> Unit) {
+    fun startOutputs(landscape: Surface, portrait: Surface, onFailure: (isPortrait: Boolean, Throwable) -> Unit) {
         val isPosted = runBlocking {
-            check(!isReleased) { PIPELINE_RELEASED }
+            if (isReleased) throw PipelineReleasedException()
             frameClock = FrameClock()
             onOutputFailure = onFailure
-            addOutput(landscape, Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, 1f)
-            addOutput(portrait, Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_CROP)
+            addOutput(landscape, Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, 1f, isPortrait = false)
+            addOutput(portrait, Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_CROP, isPortrait = true)
         }
-        check(isPosted) { PIPELINE_RELEASED }
+        if (!isPosted) throw PipelineReleasedException()
     }
 
-    private fun addOutput(surface: Surface, width: Int, height: Int, crop: Float) {
+    private fun addOutput(surface: Surface, width: Int, height: Int, crop: Float, isPortrait: Boolean) {
         val window = egl.createWindow(surface)
         check(window != EGL14.EGL_NO_SURFACE) { eglFailure("eglCreateWindowSurface") }
-        recording += Target(window, width, height, crop)
+        recording += Target(window, width, height, crop, isPortrait)
     }
 
     fun stopOutputs() {
@@ -173,9 +182,5 @@ class RenderPipeline(preview: Surface, private val previewWidth: Int, private va
         latch.await()
         error?.let { throw it }
         return true
-    }
-
-    private companion object {
-        const val PIPELINE_RELEASED = "Pipeline sudah dilepas"
     }
 }

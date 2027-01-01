@@ -11,6 +11,7 @@ import androidx.media3.muxer.MuxerUtil
 import androidx.media3.muxer.SeekableMuxerOutput
 import com.fariq.dualcam.storage.VideoFile
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 
 enum class Track { VIDEO, AUDIO }
@@ -31,14 +32,35 @@ class Mp4Writer(private val file: VideoFile) {
     private val heldSamples = mutableListOf<Sample>()
     private var startTimeUs: Long? = null
     private var videoSamples = 0
+    // Tanpa lock: ditandai juga dari thread render, yang tidak boleh menunggu penulisan
+    @Volatile private var isBroken = false
+
+    /** Versi ini gagal di suatu tempat, jadi filenya tidak utuh. */
+    fun markBroken() {
+        isBroken = true
+    }
 
     @Synchronized
-    fun addTrack(track: Track, format: MediaFormat) {
+    fun addTrack(track: Track, format: MediaFormat) = markingBroken {
         trackIds[track] = muxer.addTrack(MediaFormatUtil.createFormatFromMediaFormat(format))
     }
 
     @Synchronized
-    fun write(track: Track, data: ByteBuffer, info: MediaCodec.BufferInfo) {
+    fun write(track: Track, data: ByteBuffer, info: MediaCodec.BufferInfo) = markingBroken {
+        holdOrWrite(track, data, info)
+    }
+
+    private inline fun markingBroken(writeToFile: () -> Unit) {
+        try {
+            writeToFile()
+        } catch (e: Throwable) {
+            markBroken()
+            // IOException dari muxer berarti file tidak bisa ditulis, misalnya memori penuh
+            throw if (generateSequence(e) { it.cause }.any { it is IOException }) StorageWriteFailure(e) else e
+        }
+    }
+
+    private fun holdOrWrite(track: Track, data: ByteBuffer, info: MediaCodec.BufferInfo) {
         if (info.size == 0) return
         // Salinan posisi: satu buffer audio dipakai dua penulis
         val sample = data.duplicate()
@@ -66,14 +88,18 @@ class Mp4Writer(private val file: VideoFile) {
         if (track == Track.VIDEO) videoSamples++
     }
 
-    /** @return true kalau video tersimpan. */
     @Synchronized
-    fun close(): Boolean {
+    fun close(): SaveOutcome {
         // Salah satu track mungkin tidak pernah mengirim sample; yang tertahan tetap ditulis
         val isFlushed = runCatching {
             if (startTimeUs == null && trackIds.size == Track.entries.size) writeHeldSamples()
         }.isSuccess
         val isClosed = runCatching { muxer.close() }.isSuccess
-        return file.finish(hasVideo = videoSamples > 0, isFinalized = isFlushed && isClosed)
+        val isFinalized = isFlushed && isClosed
+        return when {
+            !file.finish(hasVideo = videoSamples > 0, isFinalized) -> SaveOutcome.FAILED
+            isBroken || !isFinalized -> SaveOutcome.CUT_SHORT
+            else -> SaveOutcome.COMPLETE
+        }
     }
 }

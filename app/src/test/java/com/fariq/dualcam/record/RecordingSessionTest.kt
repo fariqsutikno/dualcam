@@ -19,7 +19,7 @@ class RecordingSessionTest {
     private val finished = mutableListOf<Pair<SaveReport?, Throwable?>>()
     private var stopCount = 0
     private var startError: Throwable? = null
-    private var report = SaveReport(true, true)
+    private var report = SaveReport(SaveOutcome.COMPLETE, SaveOutcome.COMPLETE)
 
     private val session = RecordingSession(
         worker, main,
@@ -106,11 +106,11 @@ class RecordingSessionTest {
 
     @Test
     fun `laporan sebagian diteruskan`() {
-        report = SaveReport(true, false)
+        report = SaveReport(SaveOutcome.COMPLETE, SaveOutcome.CUT_SHORT)
         startAndRun()
         session.stop()
         runAll()
-        assertEquals(SaveReport(true, false), finished.single().first)
+        assertEquals(SaveReport(SaveOutcome.COMPLETE, SaveOutcome.CUT_SHORT), finished.single().first)
     }
 
     @Test

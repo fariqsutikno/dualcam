@@ -50,6 +50,7 @@ class VideoEncoder(
                     )
                 } catch (e: Exception) {
                     // Codec-nya sendiri rusak; tidak ada lagi yang bisa dikuras
+                    writer.markBroken()
                     onFailure(e)
                     break
                 }

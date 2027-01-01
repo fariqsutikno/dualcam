@@ -19,28 +19,31 @@ class DualRecorder(
 ) {
     // Dijalankan terbalik: sumber daya yang dibuat terakhir dilepas lebih dulu
     private val releaseSteps = mutableListOf<() -> Unit>()
-    private var isLandscapeSaved = false
-    private var isPortraitSaved = false
+    private var landscapeOutcome = SaveOutcome.FAILED
+    private var portraitOutcome = SaveOutcome.FAILED
 
     /** Kalau melempar, semua yang sudah dibuat sudah dilepas lagi. */
     fun start() {
         try {
             val name = "KA_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-            val landscapeWriter = createWriter("${name}_landscape") { isLandscapeSaved = it }
-            val portraitWriter = createWriter("${name}_portrait") { isPortraitSaved = it }
+            val landscapeWriter = createWriter("${name}_landscape") { landscapeOutcome = it }
+            val portraitWriter = createWriter("${name}_portrait") { portraitOutcome = it }
             val landscape = createVideoEncoder(
                 Config.LANDSCAPE_WIDTH, Config.LANDSCAPE_HEIGHT, Config.LANDSCAPE_BITRATE, landscapeWriter,
             )
             val portrait = createVideoEncoder(
                 Config.PORTRAIT_WIDTH, Config.PORTRAIT_HEIGHT, Config.PORTRAIT_BITRATE, portraitWriter,
             )
-            val audio = AudioEncoder(context, listOf(landscapeWriter, portraitWriter), ::report)
+            val audio = AudioEncoder(listOf(landscapeWriter, portraitWriter), ::report)
             releaseSteps += audio::stop
             landscape.start()
             portrait.start()
             audio.start()
             releaseSteps += pipeline::stopOutputs
-            pipeline.startOutputs(landscape.surface, portrait.surface, ::report)
+            pipeline.startOutputs(landscape.surface, portrait.surface) { isPortrait, error ->
+                (if (isPortrait) portraitWriter else landscapeWriter).markBroken()
+                report(error)
+            }
         } catch (e: Throwable) {
             Log.e(LOG_TAG, "Gagal memulai rekaman", e)
             releaseAll()
@@ -50,11 +53,11 @@ class DualRecorder(
 
     fun stop(): SaveReport {
         releaseAll()
-        return SaveReport(isLandscapeSaved, isPortraitSaved)
+        return SaveReport(landscapeOutcome, portraitOutcome)
     }
 
     // File tanpa video dihapus oleh close()
-    private fun createWriter(name: String, onClosed: (isSaved: Boolean) -> Unit): Mp4Writer {
+    private fun createWriter(name: String, onClosed: (SaveOutcome) -> Unit): Mp4Writer {
         val writer = Mp4Writer(VideoFile(context, name))
         releaseSteps += { onClosed(writer.close()) }
         return writer

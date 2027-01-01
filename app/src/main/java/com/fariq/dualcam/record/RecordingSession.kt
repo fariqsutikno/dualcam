@@ -4,7 +4,10 @@ import java.util.concurrent.Executor
 
 enum class RecordingState { IDLE, STARTING, RECORDING, STOPPING }
 
-data class SaveReport(val landscapeSaved: Boolean, val portraitSaved: Boolean)
+/** CUT_SHORT: terbit, tetapi versi itu gagal di tengah jalan sehingga isinya tidak utuh. */
+enum class SaveOutcome { COMPLETE, CUT_SHORT, FAILED }
+
+data class SaveReport(val landscape: SaveOutcome, val portrait: SaveOutcome)
 
 typealias StopRecording = () -> SaveReport
 
@@ -57,7 +60,7 @@ class RecordingSession(
             val stopped = runCatching(stopRecording)
             main.execute {
                 finish(
-                    stopped.getOrDefault(SaveReport(landscapeSaved = false, portraitSaved = false)),
+                    stopped.getOrDefault(SaveReport(SaveOutcome.FAILED, SaveOutcome.FAILED)),
                     recording.failure ?: stopped.exceptionOrNull(),
                 )
             }

@@ -25,6 +25,8 @@ import com.fariq.dualcam.record.RecordingState
 import com.fariq.dualcam.record.SaveReport
 import com.fariq.dualcam.storage.recoverPendingVideos
 import com.fariq.dualcam.ui.CameraScreen
+import com.fariq.dualcam.ui.chooseCauseMessage
+import com.fariq.dualcam.ui.chooseSaveMessage
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -136,19 +138,8 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     // Toast terpisah untuk penyebab, karena toast dipotong dua baris
     private fun showSaveResult(report: SaveReport?, error: Throwable?) {
-        val isLandscapeSaved = report?.landscapeSaved == true
-        val isPortraitSaved = report?.portraitSaved == true
-        toast(
-            getString(
-                when {
-                    isLandscapeSaved && isPortraitSaved -> R.string.both_saved
-                    isLandscapeSaved -> R.string.only_landscape_saved
-                    isPortraitSaved -> R.string.only_portrait_saved
-                    else -> R.string.recording_not_saved
-                },
-            ),
-        )
-        if (error != null) toast(getString(R.string.recording_error, error.message ?: error.javaClass.simpleName))
+        toast(getString(chooseSaveMessage(report)))
+        chooseCauseMessage(report, error)?.let { toast(getString(R.string.recording_error, getString(it))) }
     }
 
     private fun hasPermissions() =
