@@ -10,6 +10,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import android.view.OrientationEventListener
 import android.view.SurfaceHolder
 import android.view.View
@@ -304,6 +305,22 @@ class MainActivity : ComponentActivity(), SurfaceHolder.Callback {
         val seconds = controls.timer.seconds
         if (seconds == 0) action() else countdown.start(shutter, seconds, action)
     }
+
+    // Tombol volume menekan tombol layar, jadi keduanya selalu ditelan supaya volume tidak berubah
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        val (shutter, button) = when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> Shutter.PHOTO to screen.photoButton
+            KeyEvent.KEYCODE_VOLUME_DOWN -> Shutter.RECORD to screen.recordButton
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        // Tekan tahan mengulang kejadiannya; hanya yang pertama dihitung
+        if (event.repeatCount == 0 && button.isEnabled) pressShutter(shutter)
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean =
+        keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+            super.onKeyUp(keyCode, event)
 
     private fun togglePause() {
         if (session.state != RecordingState.RECORDING) return
